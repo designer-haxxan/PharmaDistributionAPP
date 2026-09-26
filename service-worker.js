@@ -1,6 +1,6 @@
 /* Service worker: precaches the app shell and CDN libraries so the POS loads fully offline.
    Bump VERSION whenever any cached file changes so clients pick up the update. */
-const VERSION = 'agrisale-v2.0.0';
+const VERSION = 'pharmasale-v3.0.0';
 const SHELL = [
   './', './index.html', './manifest.json', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png',

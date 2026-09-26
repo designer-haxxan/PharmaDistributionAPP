@@ -2,7 +2,7 @@
 import * as idb from '../db/idb.js';
 import * as UI from '../core/ui.js';
 import { esc, fmtNum, fmtQty, fmtDate, fmtDateTime, today, monthStart, uuid, num, round3, debounce, AppError } from '../core/utils.js';
-import { money, dateFilter, bindDateFilter, pager, expiryBadge, expiryDays, expiryState, fmtExpiry } from '../core/views.js';
+import { money, dateFilter, bindDateFilter, pager, expiryBadge, expiryDays, expiryState, fmtExpiry, stockText, productSub } from '../core/views.js';
 import { getSettings } from '../core/settings.js';
 import * as Auth from '../services/auth.js';
 import * as Catalog from '../services/catalog.js';
@@ -55,8 +55,8 @@ async function renderLedger(el, productId) {
   if (!p) { $el.html(UI.pageHeader('Stock ledger', '', '#/stock') + UI.emptyState('Product not found', 'x-circle')); return; }
   let from = monthStart(); let to = today();
   $el.html(UI.pageHeader(p.name, Auth.can('stock.adjust') && p.trackStock !== false ? `<a class="btn btn-primary btn-sm" href="#/stock/adjust/${encodeURIComponent(p.id)}"><i class="bi bi-sliders"></i> Adjust</a>` : '', '#/stock') + `
-    <div class="card stat-card mb-3"><div class="card-body"><div class="stat-label">Current stock</div><div class="stat-value">${p.trackStock === false ? 'Not tracked' : `${fmtQty(p.stock)} ${esc(p.unit)}`}</div>
-      ${[p.company, p.packSize, p.activeIngredient, p.regNo ? 'Reg ' + p.regNo : ''].filter(Boolean).length ? `<div class="small text-body-secondary">${esc([p.company, p.packSize, p.activeIngredient, p.regNo ? 'Reg ' + p.regNo : ''].filter(Boolean).join(' · '))}</div>` : ''}</div></div>
+    <div class="card stat-card mb-3"><div class="card-body"><div class="stat-label">Current stock</div><div class="stat-value">${p.trackStock === false ? 'Not tracked' : stockText(p)}</div>
+      ${[productSub(p), p.rack ? 'Rack ' + p.rack : '', p.regNo ? 'Reg ' + p.regNo : ''].filter(Boolean).length ? `<div class="small text-body-secondary">${esc([productSub(p), p.rack ? 'Rack ' + p.rack : '', p.regNo ? 'Reg ' + p.regNo : ''].filter(Boolean).join(' · '))}</div>` : ''}</div></div>
     ${p.trackStock !== false ? `<h2 class="h6">Batches in stock <span class="small text-body-secondary fw-normal">— sold earliest expiry first</span></h2>
     <div class="list-card mb-3">${Catalog.batches(p.id).map((b, i) => `<div class="list-row"><div class="main"><div class="title">${i === 0 ? '<span class="badge text-bg-primary me-1">Next</span>' : ''}Batch ${esc(b.batchNo)}</div>
       <div class="sub">${expiryBadge(b.expiry)}${b.mfgDate ? ` · mfg ${esc(fmtExpiry(b.mfgDate))}` : ''} · cost ${fmtNum(b.cost)}${b.refNo && b.refNo !== 'OPENING' ? ` · ${esc(b.refNo)}` : ''}</div></div>
@@ -90,7 +90,7 @@ async function renderExpiry(el) {
   const f0 = new URLSearchParams(location.hash.split('?')[1] || '').get('f') || 'near';
   $el.html(UI.pageHeader('Expiry & batches', `<button class="btn btn-success btn-sm btn-wa"><i class="bi bi-whatsapp"></i><span class="d-none d-sm-inline"> Send alert</span></button>`, '#/stock') + `
     <div class="row g-2 mb-3 cards"></div>
-    <div class="filters"><input type="search" class="form-control flex-grow-2 q" placeholder="Search product, company, batch…">
+    <div class="filters"><input type="search" class="form-control flex-grow-2 q" placeholder="Search medicine, manufacturer, batch…">
       <select class="form-select f"><option value="near">Expired + expiring within ${days} days</option><option value="expired">Expired only</option><option value="d90">Expiring within 90 days</option><option value="d180">Expiring within 180 days</option><option value="all">All batches in stock</option><option value="none">Batches without expiry</option></select></div>
     <div class="list-card list"></div>`);
   $el.find('.f').val(f0);

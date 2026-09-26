@@ -38,7 +38,7 @@ const STORES_V2 = {
   waLog: { indexes: { at: 'at', partyId: 'partyId' } },
 };
 
-export const DEFAULT_CATEGORIES = ['Fertilizer', 'Insecticide', 'Herbicide / Weedicide', 'Fungicide', 'Seed', 'Micronutrient', 'Plant growth regulator'];
+export const DEFAULT_CATEGORIES = ['Tablet', 'Capsule', 'Syrup / Suspension', 'Injection', 'Drops (eye / ear / nasal)', 'Cream / Ointment / Gel', 'Inhaler', 'Sachet / Powder', 'Infusion / Drip', 'Surgical / Disposable', 'Medical device', 'Baby care & milk', 'Cosmetics / General'];
 
 export const SYSTEM_ACCOUNTS = [
   { id: 'cash', name: 'Cash in Hand', type: 'cash' },
@@ -76,7 +76,7 @@ export function upgrade(db, oldVersion, t, wt) {
     createStores(db, STORES_V2);
     t.objectStore('stockMoves').createIndex('batchId', 'batchId', { unique: false });
     t.objectStore('meta').put({ key: 'schemaVersion', value: 2 });
-    // Existing stock moves into each product's opening batch; seed crop-input categories on empty databases.
+    // Existing stock moves into each product's opening batch; seed pharmacy categories on empty databases.
     (async () => {
       await normalizeBatches(wt);
       if (!(await wt.getAll('categories')).length) {

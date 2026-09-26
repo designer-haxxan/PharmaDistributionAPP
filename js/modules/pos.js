@@ -9,7 +9,7 @@ import * as Posting from '../services/posting.js';
 import * as Printer from '../printer/printer.js';
 import * as Scanner from '../scanner/scanner.js';
 import { partyPicker } from './parties.js';
-import { expiryBadge, expiryState, fmtExpiry } from '../core/views.js';
+import { expiryBadge, expiryState, fmtExpiry, stockText, productSub, scheduleBadge } from '../core/views.js';
 import * as WA from '../services/whatsapp.js';
 
 const $ = window.jQuery;
@@ -105,12 +105,14 @@ function renderLines() {
   } else {
     $l.html(st.lines.map((l, i) => {
       const p = Catalog.product(l.productId);
-      const low = isSale() && !st.editId && p && p.trackStock !== false && !s.allowNegativeStock && l.qty > (p.stock || 0);
+      const low = overStock(l, p);
       const amt = round2(l.qty * l.rate - (l.discount || 0));
+      const pk = packOf(p);
       return `<div class="cart-line ${needsBatch(l) ? 'needs-batch' : ''}" data-i="${i}">
         <div class="info btn-line" role="button" tabindex="0">
-          <div class="name">${esc(l.name)}</div>
-          <div class="meta">${fmtNum(l.rate)}${l.discount ? ` · disc ${fmtNum(l.discount)}` : ''}${p && p.trackStock !== false ? ` · <span class="${low ? 'text-danger fw-semibold' : ''}">stock ${fmtQty(p.stock)}</span>` : ''}${batchInfo(l, p)}</div>
+          <div class="name">${scheduleBadge(p)} ${esc(l.name)}</div>
+          <div class="meta">${fmtNum(l.rate)}/${esc(l.unit || '')}${l.discount ? ` · disc ${fmtNum(l.discount)}` : ''}${p && p.trackStock !== false ? ` · <span class="${low ? 'text-danger fw-semibold' : ''}">stock ${fmtQty(p.stock)}</span>` : ''}${p?.rack ? ` · <i class="bi bi-geo-alt"></i>${esc(p.rack)}` : ''}${batchInfo(l, p)}</div>
+          ${pk > 1 ? `<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 mt-1 btn-uom" title="Switch between single units and packs">${factorOf(l) > 1 ? `${esc(p.packUnit || 'pack')} of ${fmtQty(pk)} ⇄ ${esc(p.unit)}` : `${esc(p.unit)} ⇄ ${esc(p.packUnit || 'pack')}`}</button>` : ''}
         </div>
         <div class="qty-ctl"><button class="btn-dec" aria-label="Decrease">−</button><input class="qty-in" inputmode="decimal" value="${fmtQty(l.qty).replace(/,/g, '')}" aria-label="Quantity"><button class="btn-inc" aria-label="Increase">+</button></div>
         <div class="amt money">${fmtNum(amt)}</div>
@@ -147,37 +149,55 @@ function renderGrid() {
     <button class="product-tile" data-id="${esc(p.id)}">
       ${p.image ? `<img src="${p.image}" alt="" loading="lazy">` : '<div class="ph"><i class="bi bi-box"></i></div>'}
       <div class="n">${esc(p.name)}</div>
-      <div class="p">${fmtNum(priceOf(p))}</div>
+      <div class="p">${fmtNum(priceOf(p, defaultFactor(p)))}</div>
       ${p.trackStock !== false ? `<div class="s">Stock: ${fmtQty(p.stock)}</div>` : ''}
       ${Catalog.nearestExpiry(p.id) && expiryState(Catalog.nearestExpiry(p.id)) !== 'ok' ? `<div class="s">${expiryBadge(Catalog.nearestExpiry(p.id), { short: true })}</div>` : ''}
     </button>`).join('') : UI.emptyState('No products', 'box'));
 }
 
 // ---------- cart operations ----------
-function priceOf(p) {
-  if (!isSale()) return p.purchasePrice || 0;
-  return st.priceMode === 'wholesale' && p.wholesalePrice ? p.wholesalePrice : p.salePrice || 0;
+// Units per pack (1 = sold only as single units).
+const packOf = (p) => (Number(p?.packQty) > 1 ? Number(p.packQty) : 1);
+const factorOf = (l) => Number(l.factor) || 1;
+const uomLabel = (p, factor) => (factor > 1 ? p.packUnit || 'pack' : p.unit || '');
+// Price of one single unit (factor 1) or one pack (factor = units per pack).
+function priceOf(p, factor = 1) {
+  if (!isSale()) return round2((p.purchasePrice || 0) * factor);
+  if (st.priceMode === 'wholesale' && p.wholesalePrice) return round2(p.wholesalePrice * factor);
+  if (factor > 1 && p.packPrice && factor === packOf(p)) return p.packPrice;
+  return round2((p.salePrice || 0) * factor);
 }
+// Purchases are entered in packs by default; sales start with single units (switch per line).
+const defaultFactor = (p) => (isSale() ? 1 : packOf(p));
+// Switches a cart line between single units and packs, re-pricing it.
+function setLineFactor(l, factor) {
+  const p = Catalog.product(l.productId);
+  if (!p || factorOf(l) === factor) return;
+  Object.assign(l, { factor, unit: uomLabel(p, factor), rate: priceOf(p, factor), discount: 0 });
+}
+const overStock = (l, p) => isSale() && !st.editId && p && p.trackStock !== false && !getSettings().allowNegativeStock && l.qty * factorOf(l) > (p.stock || 0);
 
-function addProduct(p, qty = 1) {
+function addProduct(p, qty = 1, factor = defaultFactor(p)) {
   if (!p) return;
   if (!p.active) { UI.toast(`"${p.name}" is inactive`, 'warning'); return; }
   // Sales merge into the FEFO line of the product; purchases merge into the line still waiting for its batch details.
-  const i = st.lines.findIndex((l) => l.productId === p.id && !l.discount && (isSale() ? !l.batchId : !l.batchNo && !l.expiry));
+  const i = st.lines.findIndex((l) => l.productId === p.id && factorOf(l) === factor && !l.discount && (isSale() ? !l.batchId : !l.batchNo && !l.expiry));
   let isNew = false;
   if (i >= 0) {
     st.lines[i].qty = round3(st.lines[i].qty + qty);
     const [line] = st.lines.splice(i, 1); st.lines.unshift(line);
   } else {
-    st.lines.unshift({ productId: p.id, name: p.name, unit: p.unit, qty, rate: priceOf(p), discount: 0 });
+    st.lines.unshift({ productId: p.id, name: p.name, unit: uomLabel(p, factor), factor, qty, rate: priceOf(p, factor), discount: 0 });
     isNew = true;
   }
   renderLines();
   if (isNew && needsBatch(st.lines[0])) { editLine(0); return; }
   $root.find('.cart-line').first().addClass('bg-success-subtle');
   setTimeout(() => $root.find('.cart-line').first().removeClass('bg-success-subtle'), 400);
-  const s = getSettings();
-  if (isSale() && !st.editId && p.trackStock !== false && !s.allowNegativeStock && st.lines[0].qty > (p.stock || 0)) UI.toast(`Only ${fmtQty(p.stock)} in stock for ${p.name}`, 'warning', 2500);
+  if (overStock(st.lines[0], p)) {
+    const subs = Catalog.substitutes(p).filter((x) => x.stock > 0).length;
+    UI.toast(`Only ${fmtQty(p.stock)} ${p.unit} in stock for ${p.name}${subs ? ` · ${subs} substitute(s) available — tap the line` : ''}`, 'warning', 3500);
+  }
 }
 
 function addByCode(code) {
@@ -196,8 +216,9 @@ const doSearch = debounce(() => {
   results = Catalog.searchProducts(q, { limit: 25 });
   $root.find('.search-results').removeClass('d-none').html(results.length ? results.map((p, i) => `
     <button class="list-row ${i === 0 ? 'bg-body-secondary' : ''}" data-i="${i}">
-      <div class="main"><div class="title">${esc(p.name)}</div><div class="sub">${esc([p.company, p.packSize, p.sku, p.barcode].filter(Boolean).join(' · '))}</div></div>
-      <div class="end"><div class="fw-semibold money">${fmtNum(priceOf(p))}</div>${p.trackStock !== false ? `<div class="sub">stock ${fmtQty(p.stock)}</div>` : ''}${isSale() && Catalog.nearestExpiry(p.id) && expiryState(Catalog.nearestExpiry(p.id)) !== 'ok' ? expiryBadge(Catalog.nearestExpiry(p.id), { short: true }) : ''}</div>
+      <div class="main"><div class="title">${esc(p.name)} ${scheduleBadge(p)}</div><div class="sub">${esc(productSub(p) || p.sku || p.barcode || '')}${p.rack ? ` · <i class="bi bi-geo-alt"></i>${esc(p.rack)}` : ''}</div>
+        ${isSale() && p.trackStock !== false && p.stock <= 0 && Catalog.substitutes(p).some((x) => x.stock > 0) ? '<div class="sub text-primary"><i class="bi bi-arrow-left-right"></i> Out of stock — substitutes available</div>' : ''}</div>
+      <div class="end"><div class="fw-semibold money">${fmtNum(priceOf(p, defaultFactor(p)))}${defaultFactor(p) > 1 ? `<span class="small fw-normal">/${esc(p.packUnit || 'pack')}</span>` : ''}</div>${p.trackStock !== false ? `<div class="sub ${p.stock <= 0 ? 'text-danger' : ''}">stock ${stockText(p)}</div>` : ''}${isSale() && Catalog.nearestExpiry(p.id) && expiryState(Catalog.nearestExpiry(p.id)) !== 'ok' ? expiryBadge(Catalog.nearestExpiry(p.id), { short: true }) : ''}</div>
     </button>`).join('') : `<div class="p-3 text-body-secondary small">No products match "${esc(q)}".${Auth.can('product.edit') ? ' <a href="#" class="quick-add-link">Add new product</a>' : ''}</div>`);
 }, 120);
 
@@ -216,25 +237,42 @@ async function editLine(i) {
     : `<div class="col-5"><label class="form-label">Batch no.</label><input name="batchNo" class="form-control" maxlength="40" value="${esc(l.batchNo || '')}" placeholder="auto"></div>
        <div class="col-7"><label class="form-label">Expiry date${p.hasExpiry !== false ? ' *' : ''}</label><input type="date" name="expiry" class="form-control" value="${esc(l.expiry || '')}"></div>
        <div class="col-7"><label class="form-label">Manufacturing date</label><input type="date" name="mfgDate" class="form-control" value="${esc(l.mfgDate || '')}" max="${today()}"></div>`;
+  const pk = packOf(p);
+  const unitField = p && pk > 1 ? `<div class="col-12"><label class="form-label">${isSale() ? 'Sell as' : 'Bought as'}</label><select name="factor" class="form-select">
+      <option value="1" ${factorOf(l) === 1 ? 'selected' : ''}>Single ${esc(p.unit)} — ${fmtNum(priceOf(p, 1))}</option>
+      <option value="${pk}" ${factorOf(l) === pk ? 'selected' : ''}>${esc(p.packUnit || 'pack')} of ${fmtQty(pk)} ${esc(p.unit)} — ${fmtNum(priceOf(p, pk))}</option></select></div>` : '';
+  const subs = isSale() && p ? Catalog.substitutes(p) : [];
+  const subsField = subs.length ? `<div class="col-12"><div class="small fw-semibold mt-2 mb-1">Substitutes (same generic)</div><div class="list-card">${subs.slice(0, 8).map((x) => `
+      <button type="button" class="list-row btn-sub" data-id="${esc(x.id)}"><div class="main"><div class="title">${esc(x.name)}</div><div class="sub">${esc(productSub(x))}</div></div>
+      <div class="end"><div class="money">${fmtNum(priceOf(x, 1))}</div><div class="sub ${x.stock > 0 ? '' : 'text-danger'}">${x.trackStock === false ? '' : `stock ${fmtQty(x.stock)}`}</div></div></button>`).join('')}</div></div>` : '';
+  let swapTo = null;
   const r = await UI.formModal({
     title: l.name, submitLabel: 'Update',
-    body: `<div class="row g-2">${batchField}
+    body: `<div class="row g-2">${unitField}${batchField}
       <div class="col-4"><label class="form-label">Quantity</label><input name="qty" class="form-control form-control-lg" inputmode="decimal" value="${l.qty}"></div>
       <div class="col-4"><label class="form-label">${isSale() ? 'Rate' : 'Cost rate'}</label><input name="rate" class="form-control form-control-lg" inputmode="decimal" value="${l.rate}"></div>
       <div class="col-4"><label class="form-label">Discount</label><input name="discount" class="form-control form-control-lg" inputmode="decimal" value="${l.discount || 0}"></div>
-      ${p ? `<div class="col-12 small text-body-secondary">Sale ${fmtNum(p.salePrice)} · Wholesale ${fmtNum(p.wholesalePrice)} · Cost ${fmtNum(p.purchasePrice)}${p.trackStock !== false ? ` · Stock ${fmtQty(p.stock)}` : ''}</div>` : ''}
+      ${p ? `<div class="col-12 small text-body-secondary">${[p.activeIngredient, p.strength].filter(Boolean).map(esc).join(' ')}${p.activeIngredient ? ' · ' : ''}Retail ${fmtNum(p.salePrice)}/${esc(p.unit)} · Cost ${fmtNum(p.purchasePrice)}${p.trackStock !== false ? ` · Stock ${stockText(p)}` : ''}${p.rack ? ` · Rack ${esc(p.rack)}` : ''}</div>` : ''}
+      ${subsField}
       <div class="col-12"><button type="button" class="btn btn-outline-danger w-100 btn-remove-line"><i class="bi bi-trash me-1"></i>Remove item</button></div></div>`,
-    onShown: ($m) => { $m.find(needsBatch(l) ? '[name=batchNo]' : '[name=qty]').trigger('select'); $m.find('.btn-remove-line').on('click', () => { st.lines.splice(i, 1); renderLines(); $m.find('[data-bs-dismiss=modal]').first().trigger('click'); }); },
+    onShown: ($m) => {
+      $m.find(needsBatch(l) ? '[name=batchNo]' : '[name=qty]').trigger('select');
+      $m.find('.btn-remove-line').on('click', () => { st.lines.splice(i, 1); renderLines(); $m.find('[data-bs-dismiss=modal]').first().trigger('click'); });
+      $m.find('[name=factor]').on('change', function () { $m.find('[name=rate]').val(priceOf(p, Number(this.value))); $m.find('[name=discount]').val(0); });
+      $m.find('.btn-sub').on('click', function () { swapTo = Catalog.product(this.dataset.id); $m.find('[data-bs-dismiss=modal]').first().trigger('click'); });
+    },
     onSubmit: (v) => {
       const qty = round3(num(v.qty)); const rate = round2(num(v.rate)); const discount = round2(num(v.discount));
       if (!(qty > 0)) throw new AppError('Quantity must be greater than zero.');
       if (rate < 0) throw new AppError('Rate cannot be negative.');
       if (discount < 0 || discount > qty * rate) throw new AppError('Discount must be between 0 and the line amount.');
       const out = { qty, rate, discount };
+      const factor = v.factor ? Number(v.factor) : factorOf(l);
+      if (p && factor !== factorOf(l)) Object.assign(out, { factor, unit: uomLabel(p, factor) });
       if (tracked && isSale()) {
         out.batchId = v.batchId || null;
         const b = out.batchId && Catalog.batches(p.id).find((x) => x.id === out.batchId);
-        if (b && qty > b.qty && !getSettings().allowNegativeStock) throw new AppError(`Batch ${b.batchNo} has only ${fmtQty(b.qty)} ${p.unit}.`);
+        if (b && qty * factor > b.qty && !getSettings().allowNegativeStock) throw new AppError(`Batch ${b.batchNo} has only ${fmtQty(b.qty)} ${p.unit}.`);
       } else if (tracked) {
         if (p.hasExpiry !== false && !v.expiry) throw new AppError('Enter the expiry date printed on the pack.');
         if (v.expiry && v.mfgDate && v.mfgDate > v.expiry) throw new AppError('Manufacturing date must be before the expiry date.');
@@ -245,6 +283,13 @@ async function editLine(i) {
     },
   });
   if (r && st.lines[i] === l) { Object.assign(l, r); renderLines(); }
+  // Replace the line with a substitute, keeping the quantity in single units.
+  if (swapTo && st.lines[i] === l) {
+    const f = packOf(swapTo) === factorOf(l) ? factorOf(l) : 1;
+    st.lines[i] = { productId: swapTo.id, name: swapTo.name, unit: uomLabel(swapTo, f), factor: f, qty: round3((l.qty * factorOf(l)) / f), rate: priceOf(swapTo, f), discount: 0 };
+    renderLines();
+    UI.toast(`Replaced with ${swapTo.name}`, 'success', 1500);
+  }
 }
 
 async function choosePartyFn() {
@@ -270,6 +315,18 @@ async function checkout() {
   const s = getSettings();
   const canDate = Auth.can(sale ? 'sale.edit' : 'purchase.manage');
   const lastAcc = pref.get('payAccount', 'cash');
+  // Prescription details: required for controlled drugs, optional for Rx-only medicines.
+  const scheds = new Set(st.lines.map((l) => Catalog.product(l.productId)?.schedule || 'otc'));
+  const needRx = sale && (scheds.has('controlled') && s.rx.requireForControlled);
+  const askRx = sale && (needRx || (s.rx.askForRx && (scheds.has('rx') || scheds.has('controlled'))) || !!(st.rx?.patient || st.rx?.doctor));
+  const rx = st.rx || {};
+  const rxBlock = askRx ? `<div class="border rounded p-2 mb-2 ${needRx ? 'border-danger' : ''}">
+      <div class="small fw-semibold mb-1"><i class="bi bi-file-medical me-1"></i>Prescription ${needRx ? '<span class="text-danger">— required for controlled drugs</span>' : '<span class="fw-normal text-body-secondary">(optional)</span>'}</div>
+      <div class="row g-2">
+        <div class="col-6"><input name="rxPatient" class="form-control form-control-sm" placeholder="Patient name${needRx ? ' *' : ''}" maxlength="100" value="${esc(rx.patient || (st.partyId ? st.partyName : ''))}"></div>
+        <div class="col-6"><input name="rxDoctor" class="form-control form-control-sm" placeholder="Doctor${needRx ? ' *' : ''}" maxlength="100" value="${esc(rx.doctor || '')}" list="rx-doctors"><datalist id="rx-doctors">${pref.get('doctors', []).map((d) => `<option value="${esc(d)}">`).join('')}</datalist></div>
+        <div class="col-12"><input name="rxNo" class="form-control form-control-sm" placeholder="Prescription / slip no." maxlength="60" value="${esc(rx.rxNo || '')}"></div>
+      </div></div>` : '';
   const m = UI.modal({
     title: sale ? 'Payment' : 'Save purchase', static: true,
     body: `<form class="checkout" autocomplete="off">
@@ -288,6 +345,7 @@ async function checkout() {
       ${sale ? `<div class="mb-2 co-due d-none"><label class="form-label">Credit due date <span class="text-body-secondary small">(for reminders)</span></label>
         <div class="input-group"><input type="date" name="dueDate" class="form-control" value="${esc(st.dueDate || (num(s.creditDays) > 0 ? addDays(num(s.creditDays)) : ''))}" min="${today()}">
         ${[30, 90, 180].map((d) => `<button type="button" class="btn btn-outline-secondary co-due-add" data-d="${d}">${d}d</button>`).join('')}</div></div>` : ''}
+      ${rxBlock}
       <div class="row g-2">
         ${canDate ? `<div class="col-6"><label class="form-label">Date</label><input type="date" name="date" class="form-control" value="${esc(st.date)}" max="${today()}"></div>` : ''}
         <div class="${canDate ? 'col-6' : 'col-12'}"><label class="form-label">Note</label><input name="note" class="form-control" value="${esc(st.note)}"></div>
@@ -359,10 +417,16 @@ async function checkout() {
       if (canDate) st.date = $m.find('[name=date]').val() || today();
       if (!sale) st.refNo = $m.find('[name=refNo]').val() || '';
       if (sale) st.dueDate = $m.find('[name=dueDate]').val() || '';
+      if (askRx) {
+        st.rx = { patient: ($m.find('[name=rxPatient]').val() || '').trim(), doctor: ($m.find('[name=rxDoctor]').val() || '').trim(), rxNo: ($m.find('[name=rxNo]').val() || '').trim() };
+        if (needRx && (!st.rx.patient || !st.rx.doctor)) throw new AppError('Enter the patient and doctor for the controlled drug(s).');
+        if (st.rx.doctor) pref.set('doctors', [st.rx.doctor, ...pref.get('doctors', []).filter((d) => d !== st.rx.doctor)].slice(0, 50));
+      }
       const input = {
         id: st.id, editId: st.editId, date: st.date, items: st.lines, discount: st.discount, taxRate: taxRate(),
         tendered: num($m.find('[name=tendered]').val()), paymentAccountId: account, note: st.note, refNo: st.refNo,
         customerId: sale ? st.partyId : undefined, supplierId: sale ? undefined : st.partyId, dueDate: sale ? st.dueDate : undefined,
+        rx: sale ? st.rx : undefined,
       };
       const { doc, duplicate } = sale ? await Posting.saveSale(input) : await Posting.savePurchase(input);
       const doPrint = sale && $m.find('#co-print').prop('checked');
@@ -371,7 +435,7 @@ async function checkout() {
       localStorage.removeItem(draftKey());
       st = fresh(st.mode);
       if (wasEdit) { location.hash = `#/${sale ? 'sales' : 'purchases'}/${doc.id}`; UI.toast(`${doc.number} updated`); return; }
-      $root.html(layout()); renderLines(); renderHoldCount();
+      $root.html(layout()); renderLines(); renderHoldCount(); renderGrid();
       UI.toast(duplicate ? `${doc.number} was already saved` : `${doc.number} saved — ${cur()} ${fmtNum(doc.total)}`);
       if (doPrint) await Printer.printDocument('sale', doc, { silentFail: true });
       afterSave(doc);
@@ -447,8 +511,8 @@ export default {
       const items = (await idb.getAllByIndex(mode === 'sale' ? 'saleItems' : 'purchaseItems', mode === 'sale' ? 'saleId' : 'purchaseId', doc.id)).sort((a, b) => a.line - b.line);
       st = { ...fresh(mode), id: doc.id, editId: doc.id, editNumber: doc.number, date: doc.date, partyId: doc.customerId || doc.supplierId || null,
         partyName: doc.customerId ? doc.customerName : doc.supplierId ? doc.supplierName : '', discount: doc.discount, note: doc.note || '', refNo: doc.refNo || '',
-        tendered: mode === 'sale' ? doc.tendered : doc.paid, taxRate: doc.taxRate || 0, payAccount: doc.paymentAccountId, dueDate: doc.dueDate || '',
-        lines: items.map((i) => ({ productId: i.productId, name: i.name, unit: i.unit, qty: i.qty, rate: i.rate, discount: i.discount,
+        tendered: mode === 'sale' ? doc.tendered : doc.paid, taxRate: doc.taxRate || 0, payAccount: doc.paymentAccountId, dueDate: doc.dueDate || '', rx: doc.rx || null,
+        lines: items.map((i) => ({ productId: i.productId, name: i.name, unit: i.unit, factor: i.factor || 1, qty: i.qty, rate: i.rate, discount: i.discount,
           ...(mode === 'sale' ? { batchId: i.pickedBatchId || null } : { batchNo: i.batchNo || '', expiry: i.expiry || '', mfgDate: i.mfgDate || '' }) })) };
       setTitle(`Edit ${doc.number}`);
     } else {
@@ -492,6 +556,13 @@ export default {
       renderLines();
     });
     $root.on('focus', '.qty-in', function () { this.select(); });
+    $root.on('click', '.btn-uom', function (e) {
+      e.stopPropagation();
+      const l = st.lines[+$(this).closest('.cart-line').data('i')];
+      const p = Catalog.product(l.productId);
+      setLineFactor(l, factorOf(l) > 1 ? 1 : packOf(p));
+      renderLines();
+    });
     $root.on('click keydown', '.btn-line', function (e) { if (e.type === 'keydown' && e.key !== 'Enter') return; editLine(+$(this).closest('.cart-line').data('i')); });
     $root.on('click', '.btn-pay', checkout);
     $root.on('click', '.btn-party', choosePartyFn);

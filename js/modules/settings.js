@@ -29,7 +29,7 @@ export default {
         <div class="col-12"><label class="form-label">Address</label><input name="address" class="form-control" value="${esc(s.business.address)}" ${ro}></div>
         <div class="col-6"><label class="form-label">Phone</label><input name="phone" class="form-control" value="${esc(s.business.phone)}" ${ro}></div>
         <div class="col-6"><label class="form-label">Tax / NTN no.</label><input name="taxNo" class="form-control" value="${esc(s.business.taxNo)}" ${ro}></div>
-        <div class="col-12"><label class="form-label">Pesticide / fertilizer dealer license no.</label><input name="licenseNo" class="form-control" value="${esc(s.business.licenseNo || '')}" ${ro}></div>
+        <div class="col-12"><label class="form-label">Drug sale license no.</label><input name="licenseNo" class="form-control" value="${esc(s.business.licenseNo || '')}" ${ro}></div>
         <div class="col-8"><label class="form-label">Receipt footer</label><input name="footer" class="form-control" value="${esc(s.business.footer)}" ${ro}></div>
         <div class="col-4"><label class="form-label">Currency</label><input name="currency" class="form-control" maxlength="5" value="${esc(s.currency)}" ${ro}></div>
         ${manage ? '<div class="col-12"><button class="btn btn-primary">Save</button></div>' : ''}</form>`)}
@@ -42,10 +42,12 @@ export default {
         ${[['sale', 'Sale'], ['purchase', 'Purchase'], ['saleReturn', 'Sale return'], ['purchaseReturn', 'Purchase return'], ['receipt', 'Receipt'], ['payment', 'Payment'], ['transfer', 'Transfer'], ['adjustment', 'Adjustment']]
           .map(([k, l]) => `<div class="col-6 col-md-3"><label class="form-label small">${l}</label><input name="p_${k}" class="form-control form-control-sm" maxlength="12" value="${esc(P[k])}" ${ro} pattern="[A-Za-z0-9]+"></div>`).join('')}
         ${manage ? '<div class="col-12"><button class="btn btn-primary">Save</button></div>' : ''}</form>`)}
-      ${section('Batches, expiry & credit', 'hourglass-split', `<form class="f-expiry row g-2">
+      ${section('Batches, expiry, prescriptions & credit', 'hourglass-split', `<form class="f-expiry row g-2">
         <div class="col-6"><label class="form-label">"Expiring soon" warning</label><div class="input-group"><input name="nearExpiryDays" type="number" min="0" max="730" class="form-control" value="${esc(s.nearExpiryDays)}" ${ro}><span class="input-group-text">days</span></div></div>
         <div class="col-6"><label class="form-label">Default credit period</label><div class="input-group"><input name="creditDays" type="number" min="0" max="730" class="form-control" value="${esc(s.creditDays)}" ${ro}><span class="input-group-text">days</span></div><div class="form-text">0 = no automatic due date</div></div>
         <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="allowExpiredSale" id="s-exps" ${s.allowExpiredSale ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-exps">Allow selling expired batches (not recommended)</label></div></div>
+        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="rxControlled" id="s-rxc" ${s.rx.requireForControlled ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-rxc">Require patient &amp; doctor for controlled drugs</label></div></div>
+        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="rxAsk" id="s-rxa" ${s.rx.askForRx ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-rxa">Ask for prescription details when selling Rx medicines (optional to fill)</label></div></div>
         <div class="col-12 small text-body-secondary">Sales always take stock from the batch with the earliest expiry first (FEFO). A specific batch can still be chosen on each cart line.</div>
         ${manage ? '<div class="col-12"><button class="btn btn-primary">Save</button></div>' : ''}</form>`)}
       ${section('Appearance', 'palette', `<select class="form-select f-theme"><option value="auto">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select>`)}
@@ -123,8 +125,9 @@ export default {
       const f = e.target;
       const nd = parseInt(f.nearExpiryDays.value, 10); const cd = parseInt(f.creditDays.value, 10);
       if (!(nd >= 0 && nd <= 730) || !(cd >= 0 && cd <= 730)) return UI.toast('Enter days between 0 and 730', 'warning');
-      saveSettings({ nearExpiryDays: nd, creditDays: cd, allowExpiredSale: f.allowExpiredSale.checked });
-      UI.toast('Expiry & credit settings saved');
+      saveSettings({ nearExpiryDays: nd, creditDays: cd, allowExpiredSale: f.allowExpiredSale.checked,
+        rx: { requireForControlled: f.rxControlled.checked, askForRx: f.rxAsk.checked } });
+      UI.toast('Expiry, prescription & credit settings saved');
     });
     $el.on('submit', '.f-wa', (e) => {
       e.preventDefault();

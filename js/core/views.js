@@ -1,5 +1,5 @@
 // Reusable view fragments: document links, ledger tables, date filters, balance formatting.
-import { esc, fmtNum, fmtDate, today, monthStart } from './utils.js';
+import { esc, fmtNum, fmtQty, fmtDate, today, monthStart } from './utils.js';
 import { getSettings } from './settings.js';
 
 export const cur = () => getSettings().currency;
@@ -89,6 +89,24 @@ export function pager($container, items, rowFn, pageSize = 50, empty = '') {
   if (!items.length) { $container.html(empty); return; }
   $container.off('click.pager').on('click.pager', '.pager-more', more);
   more();
+}
+
+// ---------- pharmacy: packs, schedules ----------
+// Stock is kept in single units (tablets, bottles…). Products sold in packs show "45 tablet (4 strip + 5)".
+export function stockText(p, qty = p?.stock || 0) {
+  if (!p) return fmtQty(qty);
+  const base = `${fmtQty(qty)} ${esc(p.unit || '')}`;
+  const n = Number(p.packQty) || 1;
+  if (n <= 1 || qty <= 0) return base;
+  const packs = Math.floor(qty / n + 1e-9); const rest = Math.round((qty - packs * n) * 1000) / 1000;
+  return `${base} <span class="text-body-secondary">(${packs} ${esc(p.packUnit || 'pack')}${rest ? ` + ${fmtQty(rest)}` : ''})</span>`;
+}
+// Product description line: generic, strength, company, pack.
+export const productSub = (p) => [p.activeIngredient, p.strength, p.company, (Number(p.packQty) || 1) > 1 ? `${p.packUnit || 'pack'} of ${fmtQty(p.packQty)}` : p.packSize].filter(Boolean).join(' · ');
+export function scheduleBadge(p) {
+  if (p?.schedule === 'controlled') return '<span class="badge text-bg-danger" title="Controlled drug: patient and doctor required">CD</span>';
+  if (p?.schedule === 'rx') return '<span class="badge text-bg-info" title="Prescription only">Rx</span>';
+  return '';
 }
 
 // ---------- expiry ----------

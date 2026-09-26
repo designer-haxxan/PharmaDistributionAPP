@@ -91,6 +91,7 @@ button.list-row { width: 100%; background: none; border-left: 0; border-right: 0
 
 /* POS */
 .pos { display: grid; grid-template-columns: 1fr; gap: 12px; margin: -12px -12px 0; }
+.pos > * { min-width: 0; }
 .pos-left { display: none; }
 .pos-right { display: flex; flex-direction: column; min-height: calc(100vh - var(--topbar-h)); background: var(--bs-body-bg); }
 @media (min-width: 992px) {
@@ -163,7 +164,7 @@ button.list-row { width: 100%; background: none; border-left: 0; border-right: 0
 .print-report td.num, .print-report th.num { text-align: right; }
 .receipt-preview { background: #fff; padding: 12px 6px; border-radius: 8px; border: 1px solid var(--bs-border-color); overflow-x: auto; }
 
-/* Agri: batches & expiry */
+/* Pharmacy: batches & expiry */
 .cart-line.needs-batch { box-shadow: inset 3px 0 0 var(--bs-danger); }
 .cart-line .meta .badge { font-weight: 500; }
 .product-tile .s .badge { font-size: .65rem; white-space: normal; }

@@ -1,7 +1,7 @@
 {
-  "name": "AgriSale POS",
-  "short_name": "AgriSale",
-  "description": "Offline-first POS for fertilizer, pesticide and seed dealers with batches, expiry and WhatsApp messages.",
+  "name": "PharmaSale POS",
+  "short_name": "PharmaSale",
+  "description": "Offline-first pharmacy POS with batches, expiry, loose sales, generics, prescriptions and WhatsApp messages.",
   "id": "./index.html",
   "start_url": "./index.html",
   "scope": "./",
@@ -9,7 +9,7 @@
   "orientation": "any",
   "background_color": "#ffffff",
   "theme_color": "#198754",
-  "categories": ["business", "finance", "productivity"],
+  "categories": ["business", "medical", "productivity"],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },

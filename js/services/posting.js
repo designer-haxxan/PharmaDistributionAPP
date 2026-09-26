@@ -125,6 +125,10 @@ async function allocate(t, p, qty, { batchId = null, date = today(), allowExpire
   }
   return out;
 }
+// Pack/loose selling: a document line is in packs (factor = units per pack) or single units (factor 1).
+// Stock, batches and product prices are always kept in single units.
+const factorOf = (l) => { const f = round3(num(l?.factor)); return f > 0 ? f : 1; };
+export const SCHEDULES = { otc: 'OTC', rx: 'Prescription (Rx)', controlled: 'Controlled / narcotic' };
 const batchRef = (b, qty, p) => ({ batchId: b.id, batchNo: b.batchNo, expiry: b.expiry || '', qty: round3(qty), cost: round2(b.cost || p.purchasePrice || 0) });
 
 // Moves stock of one product within one batch (the opening batch when none is given).
@@ -228,6 +232,11 @@ export async function saveSale(input) {
   const paid = round2(Math.min(tendered, calc.total));
   if (!customerId && paid < calc.total - 0.001) throw new AppError('Walk-in sales must be fully paid. Select a customer to sell on credit.');
   const dueDate = paid < calc.total - 0.001 && isDate(input.dueDate) ? input.dueDate : '';
+  const rx = { patient: clean(input.rx?.patient, 100), doctor: clean(input.rx?.doctor, 100), rxNo: clean(input.rx?.rxNo, 60) };
+  const hasControlled = calc.lines.some((l) => Catalog.product(l.productId)?.schedule === 'controlled');
+  if (hasControlled && getSettings().rx.requireForControlled && (!rx.patient || !rx.doctor)) {
+    throw new AppError('Controlled drugs need the patient and the prescribing doctor. Enter them before completing the sale.');
+  }
   const ctx = newCtx();
 
   const sale = await idb.write(SALE_STORES, async (t) => {
@@ -257,6 +266,7 @@ export async function saveSale(input) {
       paymentAccountId: acc.id, paymentAccountName: acc.name,
       paymentType: paid >= calc.total ? 'paid' : paid > 0 ? 'partial' : 'credit', dueDate,
       status: 'completed', note: clean(input.note, 500), edited: editing || !!existing?.edited, ...stamp(),
+      ...(rx.patient || rx.doctor || rx.rxNo ? { rx } : {}), hasControlled,
     };
     await t.put('sales', doc);
     let i = 0;
@@ -264,9 +274,12 @@ export async function saveSale(input) {
       const p = await t.get('products', l.productId);
       if (!p) throw new AppError('A product in the cart no longer exists.');
       if (!p.active && !editing) throw new AppError(`"${p.name}" is inactive.`);
-      const batches = (await allocate(t, p, l.qty, { batchId: l.batchId || null, date: doc.date })).map((a) => batchRef(a.batch, a.qty, p));
-      const cost = batches.length ? round2(batches.reduce((s, b) => s + b.qty * b.cost, 0) / l.qty) : round2(p.purchasePrice || 0);
-      const item = { id: uuid(), saleId: id, saleNo: number, date: doc.date, line: i++, productId: p.id, name: p.name, sku: p.sku || '', unit: p.unit || '',
+      const factor = factorOf(l); const baseQty = round3(l.qty * factor);
+      const batches = (await allocate(t, p, baseQty, { batchId: l.batchId || null, date: doc.date })).map((a) => batchRef(a.batch, a.qty, p));
+      // cost is per document unit (pack or single unit), so qty × cost is the line's cost of goods.
+      const cost = batches.length ? round2(batches.reduce((s, b) => s + b.qty * b.cost, 0) / l.qty) : round2((p.purchasePrice || 0) * factor);
+      const item = { id: uuid(), saleId: id, saleNo: number, date: doc.date, line: i++, productId: p.id, name: p.name, sku: p.sku || '',
+        unit: clean(l.unit, 20) || p.unit || '', factor, baseQty, generic: p.activeIngredient || '', schedule: p.schedule || 'otc',
         qty: l.qty, rate: l.rate, discount: l.discount, amount: l.amount, cost, batches, pickedBatchId: l.batchId || null };
       await t.add('saleItems', item);
       for (const b of batches) await moveStock(t, ctx, { productId: p.id, qty: -b.qty, type: 'sale', doc, cost: b.cost, batchId: b.batchId, lineId: item.id });
@@ -332,18 +345,21 @@ export async function savePurchase(input) {
     for (const l of calc.lines) {
       const p = await t.get('products', l.productId);
       if (!p) throw new AppError('A product in this purchase no longer exists.');
+      // unitCost: per document unit (pack or single unit); baseCost: per single unit (stock, batches, product cost).
       const unitCost = round2((l.amount / l.qty) * factor);
+      const lf = factorOf(l); const baseQty = round3(l.qty * lf); const baseCost = round2(unitCost / lf);
       const tracked = p.trackStock !== false;
       if (tracked && p.hasExpiry !== false && !l.expiry) throw new AppError(`Enter the expiry date for "${p.name}".`);
-      const b = tracked ? await inboundBatch(t, p, { batchNo: l.batchNo, expiry: l.expiry, mfgDate: l.mfgDate, cost: unitCost, doc }) : null;
+      const b = tracked ? await inboundBatch(t, p, { batchNo: l.batchNo, expiry: l.expiry, mfgDate: l.mfgDate, cost: baseCost, doc }) : null;
       const itemId = uuid();
-      await t.add('purchaseItems', { id: itemId, purchaseId: id, purchaseNo: number, date: doc.date, line: i++, productId: p.id, name: p.name, sku: p.sku || '', unit: p.unit || '',
+      await t.add('purchaseItems', { id: itemId, purchaseId: id, purchaseNo: number, date: doc.date, line: i++, productId: p.id, name: p.name, sku: p.sku || '',
+        unit: clean(l.unit, 20) || p.unit || '', factor: lf, baseQty,
         qty: l.qty, rate: l.rate, discount: l.discount, amount: l.amount, unitCost,
         batchId: b?.id || null, batchNo: b?.batchNo || '', expiry: b?.expiry || '', mfgDate: b?.mfgDate || '' });
-      await moveStock(t, ctx, { productId: p.id, qty: l.qty, type: 'purchase', doc, cost: unitCost, batchId: b?.id, lineId: itemId });
+      await moveStock(t, ctx, { productId: p.id, qty: baseQty, type: 'purchase', doc, cost: baseCost, batchId: b?.id, lineId: itemId });
       if (s.updatePurchasePrice) {
         const p2 = await t.get('products', p.id);
-        p2.purchasePrice = unitCost; p2.updatedAt = nowISO();
+        p2.purchasePrice = baseCost; p2.updatedAt = nowISO();
         await t.put('products', p2); ctx.touched.add(p.id);
       }
     }
@@ -410,22 +426,25 @@ export async function saveReturn(kind, input) {
       if (qty > remaining + EPS) throw new AppError(`Cannot return ${fmtQty(qty)} of "${it.name}" (max ${fmtQty(remaining)}).`);
       const amount = round2(it.amount * factor * qty / it.qty);
       const p = await t.get('products', it.productId);
+      // qty is in the line's unit (pack or single unit); batches and stock moves are in single units.
+      const lf = factorOf(it); const baseQty = round3(qty * lf);
+      const unitCost = isSale ? it.cost : it.unitCost; const baseCost = round2(unitCost / lf);
       let batches = [];
       if (p && p.trackStock !== false) {
         if (isSale && it.batches?.length) {
-          let left = qty;
+          let left = baseQty;
           for (const sb of [...it.batches].reverse()) {
             const take = round3(Math.min(left, sb.qty - (doneBatch[it.id + '|' + sb.batchId] || 0)));
             if (take > EPS) { batches.push({ ...sb, qty: take }); left = round3(left - take); }
             if (left <= EPS) break;
           }
-          if (left > EPS) batches.push({ batchId: openingBatchId(p.id), batchNo: 'OPENING', expiry: '', qty: left, cost: it.cost });
+          if (left > EPS) batches.push({ batchId: openingBatchId(p.id), batchNo: 'OPENING', expiry: '', qty: left, cost: baseCost });
         } else {
           const b = (!isSale && it.batchId) ? await t.get('batches', it.batchId) : null;
-          batches = [b ? batchRef(b, qty, p) : { batchId: openingBatchId(p.id), batchNo: 'OPENING', expiry: '', qty, cost: isSale ? it.cost : it.unitCost }];
+          batches = [b ? batchRef(b, baseQty, p) : { batchId: openingBatchId(p.id), batchNo: 'OPENING', expiry: '', qty: baseQty, cost: baseCost }];
         }
       }
-      lines.push({ lineId: it.id, productId: it.productId, name: it.name, unit: it.unit, qty, rate: round2(amount / qty), amount, lineAmount: round2(it.amount * qty / it.qty), cost: isSale ? it.cost : it.unitCost, batches });
+      lines.push({ lineId: it.id, productId: it.productId, name: it.name, unit: it.unit, factor: lf, baseQty, qty, rate: round2(amount / qty), amount, lineAmount: round2(it.amount * qty / it.qty), cost: unitCost, batches });
     }
     if (!lines.length) throw new AppError('Enter a quantity to return.');
     const total = round2(lines.reduce((s, l) => s + l.amount, 0));
@@ -444,10 +463,11 @@ export async function saveReturn(kind, input) {
     await t.add(retStore, doc);
     for (const l of lines) {
       const type = isSale ? 'sale_return' : 'purchase_return';
-      if (!l.batches.length) { await moveStock(t, ctx, { productId: l.productId, qty: isSale ? l.qty : -l.qty, type, doc, cost: l.cost, lineId: l.lineId }); continue; }
+      const baseCost = round2(l.cost / l.factor);
+      if (!l.batches.length) { await moveStock(t, ctx, { productId: l.productId, qty: isSale ? l.baseQty : -l.baseQty, type, doc, cost: baseCost, lineId: l.lineId }); continue; }
       for (const b of l.batches) {
         if (b.batchId === openingBatchId(l.productId)) await ensureOpeningBatch(t, await t.get('products', l.productId));
-        await moveStock(t, ctx, { productId: l.productId, qty: isSale ? b.qty : -b.qty, type, doc, cost: isSale ? b.cost : l.cost, batchId: b.batchId, lineId: l.lineId });
+        await moveStock(t, ctx, { productId: l.productId, qty: isSale ? b.qty : -b.qty, type, doc, cost: isSale ? b.cost : baseCost, batchId: b.batchId, lineId: l.lineId });
       }
     }
     if (partyId) ctx.parties.push([partyStore, partyId]);
@@ -682,7 +702,11 @@ export async function saveProduct(data) {
   const sku = clean(data.sku, 60); const barcode = clean(data.barcode, 60);
   const salePrice = round2(num(data.salePrice)); const purchasePrice = round2(num(data.purchasePrice));
   const wholesalePrice = round2(num(data.wholesalePrice));
-  if (salePrice < 0 || purchasePrice < 0 || wholesalePrice < 0) throw new AppError('Prices cannot be negative.');
+  const packPrice = round2(num(data.packPrice));
+  if (salePrice < 0 || purchasePrice < 0 || wholesalePrice < 0 || packPrice < 0) throw new AppError('Prices cannot be negative.');
+  const packQty = round3(num(data.packQty)) || 1;
+  if (packQty < 1) throw new AppError('Units per pack must be 1 or more.');
+  const schedule = SCHEDULES[data.schedule] ? data.schedule : 'otc';
   const openingStock = round3(num(data.openingStock));
   const openingExpiry = data.openingExpiry || '';
   if (openingExpiry && !isDate(openingExpiry)) throw new AppError('Invalid opening stock expiry date.');
@@ -703,7 +727,8 @@ export async function saveProduct(data) {
     const p = { ...(old || { createdAt: now, stock: 0 }), id, name, nameLc: lc(name), sku, barcode, categoryId: data.categoryId || '', unit: clean(data.unit, 20) || 'pcs',
       purchasePrice, salePrice, wholesalePrice, minStock: round3(num(data.minStock)), openingStock: trackStock ? openingStock : 0, trackStock,
       hasExpiry: trackStock && data.hasExpiry !== false, company: clean(data.company, 80), activeIngredient: clean(data.activeIngredient, 150),
-      packSize: clean(data.packSize, 40), regNo: clean(data.regNo, 60),
+      strength: clean(data.strength, 40), packSize: clean(data.packSize ?? old?.packSize, 40), regNo: clean(data.regNo, 60), rack: clean(data.rack, 30),
+      packQty, packUnit: packQty > 1 ? (clean(data.packUnit, 20) || 'pack') : '', packPrice: packQty > 1 ? packPrice : 0, schedule,
       image: data.image === undefined ? (old?.image || '') : data.image, active: data.active === false ? 0 : 1, updatedAt: now };
     const openRef = 'open:' + id;
     const [openMove] = await t.getAllByIndex('stockMoves', 'refId', openRef);

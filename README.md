@@ -1,23 +1,24 @@
-# AgriSale POS
+# PharmaSale POS
 
-Offline-first, mobile-first Point of Sale for **fertilizer, pesticide and seed dealers**, as a static PWA (no build step).
+Offline-first, mobile-first Point of Sale for **pharmacies and medical stores**, as a static PWA (no build step).
 HTML5 · ES modules · jQuery · Bootstrap 5 · Bootstrap Icons · IndexedDB · Service Worker · eposwala login API.
 
-## Agri features
+## Pharmacy features
 
-- **Batches & expiry.** Every purchase line records a batch no., expiry date and (optionally) manufacturing date. Products flagged *Has batches with expiry dates* (pesticides, seeds…) cannot be purchased without an expiry date. Plain fertilizers can turn this off.
-- **FEFO selling (First-Expiry-First-Out).** A sale automatically takes stock from the batch that expires first, splitting a line across batches when needed. Expired batches are skipped and cannot be picked; this can be allowed under *Settings → Batches, expiry & credit*. A specific batch can still be chosen on a cart line.
-- **Batch-aware returns.** Sale returns go back into the batches the goods were sold from. Purchase returns come out of the batch that purchase created. Receipts, invoices and WhatsApp messages show the batch and expiry of each line.
-- **Expiry control.** The *Expiry & batches* screen lists expired and expiring stock (the warning window is configurable, 60 days by default) with a one-tap **write off** via a stock adjustment. The dashboard shows expired / expiring counts. The *Expiry & batch stock* and *Batch traceability* reports tell you which farmer received which batch, for recalls.
-- **Product details.** Company/brand, active ingredient / formulation, pack size, registration no. All of them are searchable in the POS.
-- **Credit with due dates.** Credit sales can carry a due date (quick 30/90/180-day buttons, or a default credit period). The *Credit aging / overdue* report and each customer page list unpaid bills. Payments and returns are applied to the oldest bill first.
-- **WhatsApp messages** (see below): invoices, returns, payment receipts, balance/credit reminders, ledger statements, and owner alerts (daily summary, expiry, low stock).
+- **Loose and pack selling.** Stock is counted in single units (tablet, capsule, bottle…). A product can also have a pack (e.g. *strip of 10*, *box of 30*) with its own pack price (MRP). Each cart line can be switched between single units and packs with one tap; the loose unit price is worked out from the pack price. Purchases are entered in packs by default and converted to units. Stock shows as `45 tablet (4 strip + 5)`.
+- **Generic names & substitutes.** Products carry a generic name / formula, strength, manufacturer, DRAP registration no. and rack/shelf location, all searchable. Searching *paracetamol* finds every brand. When a medicine is out of stock the POS offers substitutes (same generic and strength) and can swap the cart line in one tap.
+- **Prescriptions & controlled drugs.** Each product has a schedule: *OTC*, *Prescription (Rx)* or *Controlled / narcotic*. Selling a controlled drug requires the patient name and prescribing doctor (can be turned off under *Settings*); for Rx medicines the details are asked but optional. Patient, doctor and prescription no. are stored on the sale and printed on the receipt. Reports: *Controlled drugs register* and *Prescription sales*.
+- **Batches & expiry (FEFO).** Every purchase line records batch no., expiry and manufacturing date. Sales take stock from the batch that expires first, splitting a line across batches when needed; expired batches cannot be sold unless allowed in *Settings*. A specific batch can still be chosen per line. Returns go back to the original batches.
+- **Expiry control.** The *Expiry & batches* screen lists expired and expiring stock (90-day warning by default) with one-tap **write off**. The *Batch traceability* report shows which customer received which batch, for recalls.
+- **Reorder / short list.** Products at or below minimum stock, grouped by manufacturer, with a suggested order in packs.
+- **Credit with due dates** for regular patients, clinics and panels; *Credit aging / overdue* report.
+- **WhatsApp messages** (see below): invoices, returns, payment receipts, balance reminders, ledger statements, and owner alerts (daily summary, expiry, low stock).
 
 ## General features
 
 - **POS sales**: search, camera/hardware barcode scan, cart with qty/rate/discount, bill discount, tax, cash/bank/credit/partial payments, change calculation, hold/resume, edit, void, returns, receipt printing. The cart survives page refresh.
 - **Purchases**: suppliers, purchase rate, discount, paid/remaining, edit, void, returns. Can update product cost from the latest purchase.
-- **Products & categories**: SKU, barcode (scan or generate EAN-13), unit, purchase/sale/wholesale prices, opening/min stock, compressed images, services (no stock).
+- **Products & categories**: SKU, barcode (scan or generate EAN-13), unit and pack, cost/retail/wholesale prices, opening/min stock, compressed images, services (no stock). New databases start with dosage-form categories (Tablet, Capsule, Syrup, Injection, Drops, Cream, Inhaler…).
 - **Customers & suppliers**: contact info, opening balance, ledger/statement (print), payments.
 - **Accounts / cash book**: cash, bank/wallet, income, expense, asset, liability accounts. Receipts, payments and transfers use double-entry ledger entries.
 - **Stock**: current stock, low/out-of-stock, stock ledger per product, adjustments (add/remove/set count) with void.
@@ -37,7 +38,7 @@ js/config.js            Login API base URL, support phone, app/schema/backup ver
 js/core/                utils, settings (LocalStorage), UI helpers, shared views
 js/db/                  IndexedDB wrapper (atomic multi-store transactions) + schema
 js/db/batches.js        Opening batch + batch normalisation (used by the v2 migration, restore and "Recalculate stock")
-js/services/            auth, catalog (in-memory search index + batches), posting engine (FEFO, batches, credit aging), backup, whatsapp
+js/services/            auth, catalog (in-memory search index, batches, substitutes), posting engine (FEFO, batches, packs, prescriptions, credit aging), backup, whatsapp
 js/modules/             dashboard, pos (sale + purchase), documents, products, stock (+ expiry), parties, vouchers, accounts, whatsapp, settings, backup
 js/reports/             reports
 js/printer/             ESC/POS encoder, receipt builder, Bluetooth/RawBT/browser printing
@@ -64,6 +65,8 @@ Any failure aborts everything. Document IDs are generated when the cart is creat
 **Balances and reports are always derived from records.** Customer, supplier and account balances come from ledger entries. Stock-as-of-date comes from stock moves. The cached `product.stock` is updated in the same transaction and can be checked or rebuilt under *Settings → App & data*.
 
 **Batches.** Every stock move of a stock-tracked product carries a `batchId`. A batch's `qty` is a cache of the sum of its moves, exactly like `product.stock`, and *Check data integrity* / *Recalculate stock* verify and rebuild both. Opening stock (and all stock that existed before v2) lives in the product's opening batch `ob:<productId>`. Upgrading a v1 database moves existing stock into that batch automatically, and restoring a v1 backup does the same. Sale lines store their batch allocation (`saleItems[].batches`), so cost of goods sold uses the actual batch costs.
+
+**Packs.** Product prices (`salePrice`, `purchasePrice`, `wholesalePrice`), `product.stock`, batch quantities and stock moves are always in single units. A document line (sale, purchase, return) is in its own unit: `qty`, `rate`, `unit` and `cost` / `unitCost` are per pack when `factor` > 1, and `baseQty = qty × factor` is the single-unit quantity that moved. Lines without `factor` (older data) count as single units.
 
 ### WhatsApp
 
@@ -118,7 +121,7 @@ Then open http://localhost:8765.
 
 ### 3. Deploy
 
-**GitHub Pages:** this repository is served from branch `main`, folder `/ (root)` (*Settings → Pages*), at https://designer-haxxan.github.io/AgriSale/. All paths are relative, so the app works from that sub-path. `.nojekyll` makes Pages serve the files unchanged. Login from `github.io` only works once the eposwala API allows the origin `https://designer-haxxan.github.io` (see CORS above).
+**GitHub Pages:** this repository is served from branch `main`, folder `/ (root)` (*Settings → Pages*), at https://designer-haxxan.github.io/pharmaSaleApp/. All paths are relative, so the app works from that sub-path. `.nojekyll` makes Pages serve the files unchanged. Login from `github.io` only works once the eposwala API allows the origin `https://designer-haxxan.github.io` (see CORS above).
 
 
 Host the folder on **https://eposwala.com** (e.g. an IIS site or virtual directory next to `/api`), or on any other HTTPS host once the API allows that origin. **HTTPS is required** for the service worker, camera and Web Bluetooth.

@@ -16,7 +16,7 @@ const TITLES = { sale: 'SALES RECEIPT', purchase: 'PURCHASE', saleReturn: 'SALE 
 export async function buildReceipt(kind, doc) {
   const s = getSettings();
   const b = s.business;
-  const m = { header: [b.name, b.address, b.phone ? 'Tel: ' + b.phone : '', b.licenseNo ? 'License: ' + b.licenseNo : '', b.taxNo ? 'Tax No: ' + b.taxNo : ''].filter(Boolean), title: TITLES[kind] || kind.toUpperCase(),
+  const m = { header: [b.name, b.address, b.phone ? 'Tel: ' + b.phone : '', b.licenseNo ? 'Drug Lic: ' + b.licenseNo : '', b.taxNo ? 'Tax No: ' + b.taxNo : ''].filter(Boolean), title: TITLES[kind] || kind.toUpperCase(),
     info: [], items: [], totals: [], footer: b.footer || '', void: doc.status === 'void' };
   const sameDay = doc.createdAt && localDate(new Date(doc.createdAt)) === doc.date;
   m.info.push(['No', doc.number], ['Date', sameDay ? fmtDateTime(doc.createdAt) : fmtDate(doc.date)]);
@@ -37,6 +37,9 @@ export async function buildReceipt(kind, doc) {
     if (doc.change) m.totals.push(['Change', doc.change]);
     if (doc.balance) m.totals.push(['Balance due', doc.balance, true]);
     if (doc.balance && doc.dueDate) m.info.push(['Due date', fmtDate(doc.dueDate)]);
+    if (doc.rx?.patient) m.info.push(['Patient', doc.rx.patient]);
+    if (doc.rx?.doctor) m.info.push(['Doctor', doc.rx.doctor]);
+    if (doc.rx?.rxNo) m.info.push(['Rx no', doc.rx.rxNo]);
     m.payment = doc.paid ? doc.paymentAccountName : 'Credit';
   } else if (kind === 'saleReturn' || kind === 'purchaseReturn') {
     m.info.push(['Against', doc.docNo], [kind === 'saleReturn' ? 'Customer' : 'Supplier', doc.partyName || '']);

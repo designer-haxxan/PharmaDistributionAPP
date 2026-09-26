@@ -13,7 +13,7 @@ function indexProduct(p) {
   if (old?.barcode) byBarcode.delete(lc(old.barcode));
   products.set(p.id, p);
   if (p.barcode) byBarcode.set(lc(p.barcode), p);
-  p._s = lc([p.name, p.sku, p.barcode, p.company, p.activeIngredient, p.packSize, categories.get(p.categoryId)?.name].filter(Boolean).join(' '));
+  p._s = lc([p.name, p.sku, p.barcode, p.company, p.activeIngredient, p.strength, p.packSize, p.rack, categories.get(p.categoryId)?.name].filter(Boolean).join(' '));
 }
 
 const fefo = (a, b) => (a.expiry || '9999-12-31').localeCompare(b.expiry || '9999-12-31') || (a.createdAt || '').localeCompare(b.createdAt || '');
@@ -100,6 +100,19 @@ export function searchProducts(q, { limit = 40, categoryId = null, includeInacti
     return ea - eb || a.name.localeCompare(b.name);
   });
   return out.slice(0, limit);
+}
+
+// Substitutes: other active products with the same generic name / formula (and strength when both have one),
+// in-stock ones first.
+const genericKey = (p) => lc(p?.activeIngredient || '').replace(/[^a-z0-9%.+]+/g, ' ').trim();
+export function substitutes(p, { limit = 20 } = {}) {
+  const g = genericKey(p);
+  if (!g) return [];
+  const str = lc(p.strength || '');
+  return [...products.values()]
+    .filter((x) => x.id !== p.id && x.active && genericKey(x) === g && (!str || !x.strength || lc(x.strength) === str))
+    .sort((a, b) => (b.stock > 0) - (a.stock > 0) || a.name.localeCompare(b.name))
+    .slice(0, limit);
 }
 
 export function searchParties(kind, q, limit = 50) {

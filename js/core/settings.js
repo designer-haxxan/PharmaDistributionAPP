@@ -3,16 +3,18 @@
 const KEY = 'pos.settings';
 
 export const DEFAULT_SETTINGS = {
-  business: { name: 'My Agri Store', address: '', phone: '', taxNo: '', licenseNo: '', footer: 'Thank you for your purchase!' },
+  business: { name: 'My Pharmacy', address: '', phone: '', taxNo: '', licenseNo: '', footer: 'Get well soon! Keep this receipt for returns.' },
   currency: 'Rs',
   taxEnabled: false,
   taxRate: 0,
   allowNegativeStock: false,
   updatePurchasePrice: true,
   // Batches & expiry
-  nearExpiryDays: 60,
+  nearExpiryDays: 90,
   allowExpiredSale: false,
   creditDays: 0,
+  // Prescriptions: patient/doctor details for Rx and controlled drugs
+  rx: { requireForControlled: true, askForRx: true },
   // WhatsApp messaging (click-to-chat; the user presses Send in WhatsApp)
   whatsapp: { countryCode: '92', mode: 'auto', ownerPhone: '', offerAfterSale: true, statementRows: 30, templates: {} },
   prefixes: { sale: 'SALE', purchase: 'PUR', saleReturn: 'SRN', purchaseReturn: 'PRN', receipt: 'RCV', payment: 'PAY', transfer: 'TRF', adjustment: 'ADJ' },

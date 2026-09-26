@@ -12,6 +12,8 @@ import { printHTML } from '../printer/printer.js';
 const $ = window.jQuery;
 const live = (x) => x.filter((d) => d.status !== 'void');
 const byDate = (store, from, to) => idb.getAllByIndex(store, 'date', IDBKeyRange.bound(from, to));
+// Quantity in single units (document lines can be in packs).
+const bq = (i) => i.baseQty ?? i.qty * (i.factor || 1);
 const sum = (arr, f) => round2(arr.reduce((s, x) => s + ((typeof f === 'function' ? f(x) : x[f]) || 0), 0));
 
 // Column helpers: [label, type] where type ∈ text|money|qty|date
@@ -91,8 +93,8 @@ export const REPORTS = {
       const [items, rets] = await Promise.all([byDate('saleItems', from, to), byDate('saleReturns', from, to)]);
       const map = new Map();
       const g = (id, name) => map.get(id) || (map.set(id, { name, qty: 0, amount: 0, cost: 0, rqty: 0, ramount: 0, rcost: 0 }), map.get(id));
-      for (const i of items) { const x = g(i.productId, i.name); x.qty += i.qty; x.amount += i.amount; x.cost += i.qty * i.cost; }
-      for (const r of live(rets)) for (const i of r.items) { const x = g(i.productId, i.name); x.rqty += i.qty; x.ramount += i.lineAmount ?? i.amount; x.rcost += i.qty * i.cost; }
+      for (const i of items) { const x = g(i.productId, i.name); x.qty += bq(i); x.amount += i.amount; x.cost += i.qty * i.cost; }
+      for (const r of live(rets)) for (const i of r.items) { const x = g(i.productId, i.name); x.rqty += bq(i); x.ramount += i.lineAmount ?? i.amount; x.rcost += i.qty * i.cost; }
       const rows = [...map.entries()].map(([id, x]) => {
         const net = round2(x.amount - x.ramount); const cost = round2(x.cost - x.rcost);
         return [{ v: x.name, href: `#/stock/${id}` }, round3(x.qty), round3(x.rqty), round3(x.qty - x.rqty), net, cost, round2(net - cost)];
@@ -101,7 +103,7 @@ export const REPORTS = {
       const cols = [C('Product'), C('Sold', 'qty'), C('Returned', 'qty'), C('Net qty', 'qty'), C('Net amount', 'money')];
       if (canProfit) cols.push(C('Cost', 'money'), C('Profit', 'money'));
       return { summary: [['Products', rows.length], ['Net amount', money(sum(rows, (r) => r[4]))], ...(canProfit ? [['Gross profit', money(sum(rows, (r) => r[6]))]] : [])],
-        note: 'Amounts are line amounts before bill-level discount and tax.',
+        note: 'Quantities are in single units (packs are converted). Amounts are line amounts before bill-level discount and tax.',
         cols, rows: canProfit ? rows : rows.map((r) => r.slice(0, 5)) };
     },
   },
@@ -129,8 +131,8 @@ export const REPORTS = {
       const [items, rets] = await Promise.all([byDate('purchaseItems', from, to), byDate('purchaseReturns', from, to)]);
       const map = new Map();
       const g = (id, name) => map.get(id) || (map.set(id, { name, qty: 0, amount: 0, rqty: 0, ramount: 0 }), map.get(id));
-      for (const i of items) { const x = g(i.productId, i.name); x.qty += i.qty; x.amount += i.amount; }
-      for (const r of live(rets)) for (const i of r.items) { const x = g(i.productId, i.name); x.rqty += i.qty; x.ramount += i.lineAmount ?? i.amount; }
+      for (const i of items) { const x = g(i.productId, i.name); x.qty += bq(i); x.amount += i.amount; }
+      for (const r of live(rets)) for (const i of r.items) { const x = g(i.productId, i.name); x.rqty += bq(i); x.ramount += i.lineAmount ?? i.amount; }
       const rows = [...map.entries()].map(([id, x]) => [{ v: x.name, href: `#/stock/${id}` }, round3(x.qty), round3(x.rqty), round3(x.qty - x.rqty), round2(x.amount - x.ramount), x.qty - x.rqty ? round2((x.amount - x.ramount) / (x.qty - x.rqty)) : 0]).sort((a, b) => b[4] - a[4]);
       return { summary: [['Products', rows.length], ['Net amount', money(sum(rows, (r) => r[4]))]],
         cols: [C('Product'), C('Purchased', 'qty'), C('Returned', 'qty'), C('Net qty', 'qty'), C('Net amount', 'money'), C('Avg rate', 'money')], rows };
@@ -237,7 +239,7 @@ export const REPORTS = {
       const val = (st) => sum(rows.filter((r) => r[5] === st), (r) => r[7]);
       return { summary: [['Batches', rows.length], ['Expired value', money(val('EXPIRED'))], [`Expiring ≤ ${near} days`, money(val('Expiring soon'))], ['Total value (cost)', money(sum(rows, (r) => r[7]))]],
         note: 'Current batch quantities. Days left are counted from the selected date.',
-        cols: [C('Product'), C('Company'), C('Batch'), C('Expiry', 'date'), C('Days left', 'qty'), C('Status'), C('Qty', 'qty'), C('Value', 'money')], rows,
+        cols: [C('Product'), C('Manufacturer'), C('Batch'), C('Expiry', 'date'), C('Days left', 'qty'), C('Status'), C('Qty', 'qty'), C('Value', 'money')], rows,
         foot: ['Total', '', '', '', '', '', sum(rows, (r) => r[6]), sum(rows, (r) => r[7])] };
     },
   },
@@ -256,6 +258,55 @@ export const REPORTS = {
       return { summary: [['Lines', rows.length], ['Batches', new Set(rows.map((r) => r[3] + '|' + r[4])).size]],
         note: 'Which customer received which batch — use it for product recalls or complaints. Search the printed/CSV output for a batch number.',
         cols: [C('Date', 'date'), C('Invoice'), C('Customer'), C('Product'), C('Batch'), C('Expiry', 'date'), C('Qty', 'qty')], rows };
+    },
+  },
+  'controlled-register': {
+    title: 'Controlled drugs register', icon: 'shield-exclamation', group: 'Pharmacy', filters: ['range'],
+    async run({ from, to }) {
+      const [items, sales, rets] = await Promise.all([byDate('saleItems', from, to), byDate('sales', from, to), byDate('saleReturns', from, to)]);
+      const byId = new Map(sales.map((s) => [s.id, s]));
+      const controlled = (i) => (i.schedule || Catalog.product(i.productId)?.schedule) === 'controlled';
+      const rows = [];
+      for (const i of items) {
+        const s = byId.get(i.saleId);
+        if (!s || s.status === 'void' || !controlled(i)) continue;
+        const bs = (i.batches || []).map((b) => b.batchNo + (b.expiry ? ` (${b.expiry})` : '')).join(', ');
+        rows.push([i.date, { v: i.saleNo, href: `#/sales/${i.saleId}` }, i.name, bs, bq(i), s.rx?.patient || s.customerName, s.rx?.doctor || '', s.rx?.rxNo || '']);
+      }
+      for (const r of live(rets)) for (const i of r.items) {
+        if (Catalog.product(i.productId)?.schedule !== 'controlled') continue;
+        rows.push([r.date, { v: r.number, href: `#/returns/sale/${r.id}` }, i.name + ' (return)', (i.batches || []).map((b) => b.batchNo).join(', '), -bq(i), r.partyName || '', '', '']);
+      }
+      rows.sort((a, b) => a[0].localeCompare(b[0]));
+      return { summary: [['Entries', rows.length], ['Units issued (net)', fmtQty(sum(rows, (r) => r[4]))]],
+        note: 'Sales of products marked "Controlled / narcotic", with batch, patient and prescribing doctor. Print it or export CSV for inspection.',
+        cols: [C('Date', 'date'), C('Invoice'), C('Medicine'), C('Batch'), C('Units', 'qty'), C('Patient'), C('Doctor'), C('Rx no')], rows };
+    },
+  },
+  'rx-sales': {
+    title: 'Prescription sales', icon: 'file-medical', group: 'Pharmacy', filters: ['range'],
+    async run({ from, to }) {
+      const docs = live(await byDate('sales', from, to)).filter((d) => d.rx).sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+      return { summary: [['Prescriptions', docs.length], ['Total', money(sum(docs, 'total'))], ['Doctors', new Set(docs.map((d) => d.rx.doctor).filter(Boolean)).size]],
+        cols: [C('Date', 'date'), C('Invoice'), C('Patient'), C('Doctor'), C('Rx no'), C('Total', 'money')],
+        rows: docs.map((d) => [d.date, { v: d.number, href: `#/sales/${d.id}` }, d.rx.patient || d.customerName, d.rx.doctor || '', d.rx.rxNo || '', d.total]),
+        foot: ['Total', '', '', '', '', sum(docs, 'total')] };
+    },
+  },
+  reorder: {
+    title: 'Reorder / short list', icon: 'cart-check', group: 'Pharmacy', filters: [],
+    async run() {
+      const rows = Catalog.allProducts().filter((p) => p.active && p.trackStock !== false && p.stock <= (p.minStock || 0))
+        .sort((a, b) => (a.company || '~').localeCompare(b.company || '~') || a.name.localeCompare(b.name))
+        .map((p) => {
+          const pk = Number(p.packQty) > 1 ? Number(p.packQty) : 1;
+          const need = Math.max(0, (p.minStock || 0) * 2 - p.stock);
+          return [p.company || '—', { v: p.name, href: `#/stock/${p.id}` }, [p.activeIngredient, p.strength].filter(Boolean).join(' '), p.stock, p.minStock || 0,
+            pk > 1 ? `${Math.ceil(need / pk)} ${p.packUnit || 'pack'}` : fmtQty(Math.ceil(need)), p.stock <= 0 && Catalog.substitutes(p).some((x) => x.stock > 0) ? 'yes' : ''];
+        });
+      return { summary: [['Items to order', rows.length], ['Out of stock', rows.filter((r) => r[3] <= 0).length], ['Manufacturers', new Set(rows.map((r) => r[0])).size]],
+        note: 'Products at or below their minimum stock, grouped by manufacturer. Suggested order brings stock up to twice the minimum. Set minimum stock on each product.',
+        cols: [C('Manufacturer'), C('Product'), C('Generic'), C('Stock', 'qty'), C('Min', 'qty'), C('Suggested order'), C('Substitute in stock')], rows };
     },
   },
   profit: {

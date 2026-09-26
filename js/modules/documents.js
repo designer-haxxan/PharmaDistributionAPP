@@ -120,6 +120,10 @@ async function renderDoc(el, kind, id) {
           ${d.refNo ? `<div><span class="text-body-secondary">Supplier invoice:</span> ${esc(d.refNo)}</div>` : ''}
           ${d.note ? `<div><span class="text-body-secondary">Note:</span> ${esc(d.note)}</div>` : ''}
         </div></div>
+        ${d.rx ? `<div class="card mt-3"><div class="card-body small"><h2 class="h6"><i class="bi bi-file-medical me-1"></i>Prescription${d.hasControlled ? ' <span class="badge text-bg-danger">Controlled</span>' : ''}</h2>
+          ${d.rx.patient ? `<div><span class="text-body-secondary">Patient:</span> ${esc(d.rx.patient)}</div>` : ''}
+          ${d.rx.doctor ? `<div><span class="text-body-secondary">Doctor:</span> ${esc(d.rx.doctor)}</div>` : ''}
+          ${d.rx.rxNo ? `<div><span class="text-body-secondary">Rx no:</span> ${esc(d.rx.rxNo)}</div>` : ''}</div></div>` : ''}
       </div></div>`);
   $el.on('click', '.btn-print', () => Printer.printDocument(kind, d));
   $el.on('click', '.btn-wa', async () => (await loadWA()).shareSale(d));
