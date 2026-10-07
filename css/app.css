@@ -22,6 +22,8 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .login-wrap { min-height: 100vh; display: flex; flex-direction: column; justify-content: center; padding: 16px; max-width: 420px; margin: 0 auto; }
 .login-card { border: 0; border-radius: 16px; }
 #toggle-pw { z-index: 5; }
+@keyframes autofill-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(13, 110, 253, 0.7); } 50% { box-shadow: 0 0 0 10px rgba(13, 110, 253, 0); } }
+.autofill-pulse { animation: autofill-pulse 2s infinite; }
 
 /* Layout */
 #view-app { min-height: 100vh; }
