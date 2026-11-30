@@ -1,9 +1,9 @@
 // Deployment configuration.
 export const CONFIG = {
-  APP_NAME: 'PharmaSale POS',
-  APP_VERSION: '3.0.0',
-  SCHEMA_VERSION: 2,
-  BACKUP_VERSION: 2,
+  APP_NAME: 'DistERP Pharma',
+  APP_VERSION: '4.0.0',
+  SCHEMA_VERSION: 3,
+  BACKUP_VERSION: 3,
   // Login API: POST {AUTH_API_BASE}/login. The server does not send CORS headers, so the app must be
   // served from the same origin (https://eposwala.com) or the API must allow the app's origin.
   AUTH_API_BASE: 'https://eposwala.com/api',

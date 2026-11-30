@@ -4,6 +4,7 @@ import { getSettings, saveSettings } from '../core/settings.js';
 import { AppError } from '../core/utils.js';
 import * as UI from '../core/ui.js';
 import { buildReceipt, toEscPos, toHTML } from './receipt.js';
+import { invoiceHTML } from './invoice.js';
 import { EscPos } from './escpos.js';
 
 // Known ESC/POS BLE printer channels: [service, write characteristic]. Every service the app touches must be
@@ -198,8 +199,18 @@ async function output(bytesFn, htmlFn, width) {
   return printHTML(htmlFn(), { width });
 }
 
+// Full-page invoices, one per sheet (used for sales unless the invoice format is set to thermal).
+export async function printInvoices(docs) {
+  if (!docs.length) return false;
+  const pages = [];
+  for (const d of docs) pages.push(await invoiceHTML(d));
+  printHTML(pages.join(''), { page: getSettings().invoice.format === 'a5' ? 'A5 landscape' : 'A4' });
+  return true;
+}
+
 // Print a document receipt. Falls back to the browser dialog if the chosen printer fails.
 export async function printDocument(kind, doc, { silentFail = false } = {}) {
+  if (kind === 'sale' && getSettings().invoice.format !== 'thermal') return printInvoices([doc]);
   const { width, copies } = getSettings().printer;
   const model = await buildReceipt(kind, doc);
   try {

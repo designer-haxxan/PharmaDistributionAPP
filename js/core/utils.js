@@ -8,6 +8,8 @@ export const uuid = () =>
 
 export const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 export const round3 = (n) => Math.round((Number(n) + Number.EPSILON) * 1000) / 1000;
+// Unit costs keep 4 decimals: a cheap tablet bought by the carton loses real money at 2.
+export const round4 = (n) => Math.round((Number(n) + Number.EPSILON) * 10000) / 10000;
 
 export function num(v, def = 0) {
   if (v === null || v === undefined || v === '') return def;
@@ -20,6 +22,10 @@ export function localDate(d = new Date()) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 export const today = () => localDate();
+export function addDays(dateStr, n) { const d = new Date(dateStr + 'T00:00:00'); d.setDate(d.getDate() + n); return localDate(d); }
+export const daysBetween = (from, to) => Math.round((new Date(to + 'T00:00:00') - new Date(from + 'T00:00:00')) / 86400000);
+export const weekday = (dateStr = localDate()) => new Date(dateStr + 'T00:00:00').getDay();
+export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export const nowISO = () => new Date().toISOString();
 export function monthStart(dateStr = today()) { return dateStr.slice(0, 8) + '01'; }
 export function fmtDate(dateStr) {

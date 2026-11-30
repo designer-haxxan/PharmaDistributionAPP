@@ -10,7 +10,7 @@ import * as Posting from '../services/posting.js';
 import * as WA from '../services/whatsapp.js';
 
 const $ = window.jQuery;
-const KIND_LABELS = { sale: 'Invoice', saleReturn: 'Sale return', purchaseReturn: 'Purchase return', receipt: 'Payment receipt', payment: 'Supplier payment', reminder: 'Credit reminder',
+const KIND_LABELS = { order: 'Order', sale: 'Invoice', saleReturn: 'Sale return', purchaseReturn: 'Purchase return', receipt: 'Payment receipt', payment: 'Supplier payment', reminder: 'Credit reminder',
   statement: 'Statement', message: 'Message', owner_summary: 'Daily summary', owner_expiry: 'Expiry alert', owner_lowstock: 'Low stock alert' };
 const ago = (iso) => { if (!iso) return ''; const d = Math.floor((Date.now() - new Date(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
 
@@ -26,11 +26,11 @@ async function renderReminders($box) {
   rows.sort((x, y) => (y.a.overdue - x.a.overdue) || (y.a.balance - x.a.balance));
   const total = rows.reduce((s, r) => s + r.a.balance, 0); const od = rows.reduce((s, r) => s + r.a.overdue, 0);
   $box.html(`<div class="row g-2 mb-3">
-      <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body py-2"><div class="stat-label">Customers with credit</div><div class="fw-bold">${rows.length}</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body py-2"><div class="stat-label">Pharmacies with credit</div><div class="fw-bold">${rows.length}</div></div></div></div>
       <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body py-2"><div class="stat-label">Total receivable</div><div class="fw-bold money">${money(total)}</div></div></div></div>
       <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body py-2"><div class="stat-label">Overdue</div><div class="fw-bold money text-danger">${money(od)}</div></div></div></div>
       <div class="col-6 col-md-3"><div class="card stat-card"><div class="card-body py-2"><div class="stat-label">No WhatsApp number</div><div class="fw-bold">${rows.filter((r) => !r.phone).length}</div></div></div></div></div>
-    <div class="filters"><input type="search" class="form-control flex-grow-2 q" placeholder="Search customer…">
+    <div class="filters"><input type="search" class="form-control flex-grow-2 q" placeholder="Search pharmacy…">
       <select class="form-select f"><option value="overdue">Overdue only</option><option value="all">All with balance</option><option value="notsent">Not reminded in 7 days</option></select>
       <button class="btn btn-success btn-queue" style="flex:0 0 auto"><i class="bi bi-send me-1"></i>Send one by one</button></div>
     <div class="small text-body-secondary mb-2">Browsers only allow one WhatsApp window per click, so reminders are sent one at a time: check the message, press <b>Open in WhatsApp</b>, send it there, then come back for the next one.</div>
@@ -116,7 +116,7 @@ export default {
     else if (tab === 'log') await renderLog($box);
     else await renderReminders($box);
     $el.on('click', '.btn-new', async () => {
-      const kinds = [['customers', 'Customer'], ...(Auth.can('purchase.manage') ? [['suppliers', 'Supplier']] : [])];
+      const kinds = [['customers', 'Pharmacy'], ...(Auth.can('purchase.manage') ? [['suppliers', 'Company']] : [])];
       const r = await UI.pick({ title: 'Send to', noneLabel: 'Any number (type it in)', search: async (q) => kinds.flatMap(([k, l]) => Catalog.searchParties(k, q, 30).map((p) => ({ id: p.id, title: p.name, subtitle: `${l}${WA.partyPhone(p) ? ' · ' + WA.partyPhone(p) : ' · no number'}`, value: { k, p } }))) });
       if (r === undefined) return;
       const shop = getSettings().business.name;

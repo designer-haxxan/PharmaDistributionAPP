@@ -8,12 +8,15 @@ import * as Auth from '../services/auth.js';
 import * as Catalog from '../services/catalog.js';
 import * as Posting from '../services/posting.js';
 import { printHTML } from '../printer/printer.js';
+import { DISTRIBUTION_REPORTS } from './distribution.js';
 
 const $ = window.jQuery;
 const live = (x) => x.filter((d) => d.status !== 'void');
 const byDate = (store, from, to) => idb.getAllByIndex(store, 'date', IDBKeyRange.bound(from, to));
 // Quantity in single units (document lines can be in packs).
 const bq = (i) => i.baseQty ?? i.qty * (i.factor || 1);
+// Cost of everything a line moved, bonus goods included.
+const lineCost = (i) => i.costTotal ?? i.qty * i.cost;
 const sum = (arr, f) => round2(arr.reduce((s, x) => s + ((typeof f === 'function' ? f(x) : x[f]) || 0), 0));
 
 // Column helpers: [label, type] where type ∈ text|money|qty|date
@@ -93,8 +96,8 @@ export const REPORTS = {
       const [items, rets] = await Promise.all([byDate('saleItems', from, to), byDate('saleReturns', from, to)]);
       const map = new Map();
       const g = (id, name) => map.get(id) || (map.set(id, { name, qty: 0, amount: 0, cost: 0, rqty: 0, ramount: 0, rcost: 0 }), map.get(id));
-      for (const i of items) { const x = g(i.productId, i.name); x.qty += bq(i); x.amount += i.amount; x.cost += i.qty * i.cost; }
-      for (const r of live(rets)) for (const i of r.items) { const x = g(i.productId, i.name); x.rqty += bq(i); x.ramount += i.lineAmount ?? i.amount; x.rcost += i.qty * i.cost; }
+      for (const i of items) { const x = g(i.productId, i.name); x.qty += bq(i); x.amount += i.amount; x.cost += lineCost(i); }
+      for (const r of live(rets)) for (const i of r.items) { const x = g(i.productId, i.name); x.rqty += bq(i); x.ramount += i.lineAmount ?? i.amount; x.rcost += lineCost(i); }
       const rows = [...map.entries()].map(([id, x]) => {
         const net = round2(x.amount - x.ramount); const cost = round2(x.cost - x.rcost);
         return [{ v: x.name, href: `#/stock/${id}` }, round3(x.qty), round3(x.rqty), round3(x.qty - x.rqty), net, cost, round2(net - cost)];
@@ -139,11 +142,11 @@ export const REPORTS = {
     },
   },
   'customer-ledger': {
-    title: 'Customer ledger', icon: 'person-lines-fill', group: 'Parties', filters: ['range', 'customer*'],
+    title: 'Pharmacy ledger', icon: 'person-lines-fill', group: 'Parties', filters: ['range', 'customer*'],
     run: async ({ from, to, customer }) => ledgerReport('C:' + customer, from, to, true, Catalog.party('customers', customer)?.name),
   },
   'supplier-ledger': {
-    title: 'Supplier ledger', icon: 'truck', group: 'Parties', perm: 'purchase.manage', filters: ['range', 'supplier*'],
+    title: 'Company ledger', icon: 'truck', group: 'Parties', perm: 'purchase.manage', filters: ['range', 'supplier*'],
     run: async ({ from, to, supplier }) => ledgerReport('S:' + supplier, from, to, false, Catalog.party('suppliers', supplier)?.name),
   },
   'credit-aging': {
@@ -271,16 +274,16 @@ export const REPORTS = {
         const s = byId.get(i.saleId);
         if (!s || s.status === 'void' || !controlled(i)) continue;
         const bs = (i.batches || []).map((b) => b.batchNo + (b.expiry ? ` (${b.expiry})` : '')).join(', ');
-        rows.push([i.date, { v: i.saleNo, href: `#/sales/${i.saleId}` }, i.name, bs, bq(i), s.rx?.patient || s.customerName, s.rx?.doctor || '', s.rx?.rxNo || '']);
+        rows.push([i.date, { v: i.saleNo, href: `#/sales/${i.saleId}` }, i.name, bs, round3(bq(i) + (i.bonusBase || 0)), s.rx?.patient || s.customerName, s.rx?.doctor || '', s.rx?.rxNo || '']);
       }
       for (const r of live(rets)) for (const i of r.items) {
         if (Catalog.product(i.productId)?.schedule !== 'controlled') continue;
-        rows.push([r.date, { v: r.number, href: `#/returns/sale/${r.id}` }, i.name + ' (return)', (i.batches || []).map((b) => b.batchNo).join(', '), -bq(i), r.partyName || '', '', '']);
+        rows.push([r.date, { v: r.number, href: `#/returns/sale/${r.id}` }, i.name + ' (return)', (i.batches || []).map((b) => b.batchNo).join(', '), -round3(bq(i) + (i.bonusBase || 0)), r.partyName || '', '', '']);
       }
       rows.sort((a, b) => a[0].localeCompare(b[0]));
       return { summary: [['Entries', rows.length], ['Units issued (net)', fmtQty(sum(rows, (r) => r[4]))]],
         note: 'Sales of products marked "Controlled / narcotic", with batch, patient and prescribing doctor. Print it or export CSV for inspection.',
-        cols: [C('Date', 'date'), C('Invoice'), C('Medicine'), C('Batch'), C('Units', 'qty'), C('Patient'), C('Doctor'), C('Rx no')], rows };
+        cols: [C('Date', 'date'), C('Invoice'), C('Medicine'), C('Batch'), C('Units', 'qty'), C('Patient / pharmacy'), C('Doctor'), C('Reference')], rows };
     },
   },
   'rx-sales': {
@@ -316,8 +319,10 @@ export const REPORTS = {
       const s = live(sales); const r = live(rets);
       const grossSales = sum(s, (d) => d.total - d.tax);
       const returns = sum(r, (d) => d.total - d.tax);
-      const netSales = round2(grossSales - returns);
-      const cogs = round2(sum(items, (i) => i.qty * i.cost) - sum(r, (d) => d.items.reduce((a, i) => a + i.qty * i.cost, 0)));
+      const liveIds = new Set(s.map((d) => d.id));
+      const cogs = round2(sum(items.filter((i) => liveIds.has(i.saleId)), lineCost) - sum(r, (d) => d.items.reduce((a, i) => a + lineCost(i), 0)));
+      const returnAdv = sum(r, 'advTax'); const salesAdv = sum(s, 'advTax');
+      const netSales = round2(grossSales - salesAdv - returns + returnAdv);
       const gross = round2(netSales - cogs);
       const types = Object.fromEntries(accounts.map((a) => [a.id, a.type]));
       const skip = new Set(['sales', 'sales_returns', 'purchases', 'purchase_returns']);
@@ -325,16 +330,20 @@ export const REPORTS = {
       const exp = entries.filter((e) => types[e.accountId] === 'expense' && !skip.has(e.accountId));
       const otherIncome = sum(inc, (e) => e.credit - e.debit);
       const expenses = sum(exp, (e) => e.debit - e.credit);
-      const writeOff = sum(moves.filter((m) => m.type === 'adjust'), (m) => -m.qty * m.cost);
+      // Claimed goods leave stock at cost here; what the company pays back is counted in other income.
+      const writeOff = sum(moves.filter((m) => m.type === 'adjust' || m.type === 'claim'), (m) => -m.qty * m.cost);
       const net = round2(gross + otherIncome - expenses - writeOff);
-      const rows = [['Sales (excl. tax, after discounts)', grossSales], ['Less: sales returns', -returns], ['Net sales', netSales], ['Less: cost of goods sold', -cogs], ['Gross profit', gross],
-        ['Add: other income', otherIncome], ['Less: expenses', -expenses], ['Less: stock adjustments (loss) / gain', -writeOff], ['Net profit', net]];
+      const rows = [['Sales (excl. taxes, after discounts)', round2(grossSales - salesAdv)], ['Less: sales returns', -round2(returns - returnAdv)], ['Net sales', netSales], ['Less: cost of goods sold', -cogs], ['Gross profit', gross],
+        ['Add: other income & company claims', otherIncome], ['Less: expenses', -expenses], ['Less: stock adjustments & claimed goods', -writeOff], ['Net profit', net]];
       return { summary: [['Net sales', money(netSales)], ['Gross profit', money(gross)], ['Gross margin', netSales ? fmtNum((gross / netSales) * 100) + '%' : '—'], ['Net profit', money(net)]],
         note: 'Cost of goods sold uses the cost of the batches each sale line was taken from.',
         cols: [C('Item'), C('Amount', 'money')], rows, boldRows: [2, 4, 8] };
     },
   },
 };
+
+Object.assign(REPORTS, DISTRIBUTION_REPORTS);
+const GROUP_ORDER = ['Sales', 'Field force', 'Recovery', 'Parties', 'Inventory', 'Purchases', 'Accounts', 'Pharmacy', 'Compliance'];
 
 // ---------- rendering ----------
 function cell(v, type) {
@@ -363,7 +372,7 @@ function renderIndex(el) {
     if (r.perm && !Auth.can(r.perm)) continue;
     (groups[r.group] ||= []).push([key, r]);
   }
-  $(el).html(UI.pageHeader('Reports') + Object.entries(groups).map(([g, list]) => `<h2 class="h6 text-body-secondary mt-3">${esc(g)}</h2>
+  $(el).html(UI.pageHeader('Reports') + Object.entries(groups).sort((a, b) => GROUP_ORDER.indexOf(a[0]) - GROUP_ORDER.indexOf(b[0])).map(([g, list]) => `<h2 class="section-title mt-3">${esc(g)}</h2>
     <div class="row g-2">${list.map(([k, r]) => `<div class="col-6 col-md-4 col-xl-3"><a class="quick-action h-100" href="#/reports/${k}"><i class="bi bi-${r.icon}"></i>${esc(r.title)}</a></div>`).join('')}</div>`).join(''));
 }
 
@@ -371,10 +380,12 @@ async function renderReport(el, key) {
   const rep = REPORTS[key];
   const $el = $(el);
   if (!rep || (rep.perm && !Auth.can(rep.perm))) { $el.html(UI.pageHeader('Report', '', '#/reports') + UI.emptyState('Report not available', 'shield-lock')); return; }
-  const f = { from: monthStart(), to: today(), date: today(), customer: '', supplier: '', account: 'cash' };
+  const f = { from: monthStart(), to: today(), date: today(), customer: '', supplier: '', account: 'cash', salesman: '', area: '' };
   const accs = rep.filters.includes('cashAccount') ? await cashAccounts() : rep.filters.includes('account') ? await idb.getAll('accounts') : [];
   const fl = rep.filters;
-  const partySel = (kind, req) => `<div class="flex-grow-2"><label class="form-label small mb-0">${kind === 'customers' ? 'Customer' : 'Supplier'}${req ? ' *' : ''}</label>
+  const pick = (name, label, list) => `<div><label class="form-label small mb-0">${label}</label><select name="${name}" class="form-select form-select-sm"><option value="">All</option>${UI.options(list, '')}</select></div>`;
+  const numSel = (name, label, values, value) => `<div><label class="form-label small mb-0">${label}</label><select name="${name}" class="form-select form-select-sm">${values.map((v) => `<option value="${v}" ${v === value ? 'selected' : ''}>${v} days</option>`).join('')}</select></div>`;
+  const partySel = (kind, req) => `<div class="flex-grow-2"><label class="form-label small mb-0">${kind === 'customers' ? 'Pharmacy' : 'Company'}${req ? ' *' : ''}</label>
     <select name="${kind === 'customers' ? 'customer' : 'supplier'}" class="form-select form-select-sm">${req ? '<option value="">Select…</option>' : '<option value="">All</option>'}${UI.options(Catalog.allParties(kind).sort((a, b) => a.name.localeCompare(b.name)), '')}</select></div>`;
   $el.html(UI.pageHeader(rep.title, `<button class="btn btn-light btn-sm btn-print"><i class="bi bi-printer"></i><span class="d-none d-sm-inline"> Print</span></button><button class="btn btn-light btn-sm btn-csv"><i class="bi bi-filetype-csv"></i><span class="d-none d-sm-inline"> CSV</span></button>`, '#/reports') + `
     <form class="filters rep-filters">
@@ -382,6 +393,9 @@ async function renderReport(el, key) {
       ${fl.includes('date') || fl.includes('asof') ? `<div><label class="form-label small mb-0">${fl.includes('asof') ? 'As of' : 'Date'}</label><input type="date" name="date" class="form-control form-control-sm" value="${f.date}"></div>` : ''}
       ${fl.includes('customer') || fl.includes('customer*') ? partySel('customers', fl.includes('customer*')) : ''}
       ${fl.includes('supplier') || fl.includes('supplier*') ? partySel('suppliers', fl.includes('supplier*')) : ''}
+      ${fl.includes('salesman') ? pick('salesman', 'Salesman', Catalog.allSalesmen()) : ''}
+      ${fl.includes('area') ? pick('area', 'Area', Catalog.allAreas()) : ''}
+      ${fl.includes('velocity') ? numSel('days', 'Sales period', [15, 30, 60, 90, 180], key === 'non-moving' ? 90 : 30) + (key === 'planner' ? numSel('cover', 'Stock to cover', [7, 15, 30, 45, 60], 30) : '') : ''}
       ${fl.includes('cashAccount') || fl.includes('account') ? `<div><label class="form-label small mb-0">Account</label><select name="account" class="form-select form-select-sm">${UI.options(accs, 'cash')}</select></div>` : ''}
       <div class="d-flex align-items-end gap-1" style="flex:0 0 auto">
         ${fl.includes('range') ? '<div class="btn-group btn-group-sm"><button type="button" class="btn btn-outline-secondary" data-range="today">Today</button><button type="button" class="btn btn-outline-secondary" data-range="month">Month</button><button type="button" class="btn btn-outline-secondary" data-range="all">All</button></div>' : ''}
@@ -392,7 +406,7 @@ async function renderReport(el, key) {
   const run = async () => {
     Object.assign(f, Object.fromEntries(new FormData($el.find('.rep-filters')[0]).entries()));
     if ((fl.includes('customer*') && !f.customer) || (fl.includes('supplier*') && !f.supplier)) {
-      $el.find('.rep-out').html(UI.emptyState(`Select a ${fl.includes('customer*') ? 'customer' : 'supplier'} to view the ledger`, 'person')); res = null; return;
+      $el.find('.rep-out').html(UI.emptyState(`Select a ${fl.includes('customer*') ? 'pharmacy' : 'company'} to view the ledger`, 'person')); res = null; return;
     }
     $el.find('.rep-out').html(UI.spinner('Calculating…'));
     try {
@@ -402,7 +416,7 @@ async function renderReport(el, key) {
         <div class="card"><div class="card-body p-0">${res.html || tableHTML(res)}</div></div>`);
     } catch (e) { $el.find('.rep-out').html(UI.errorState(e)); }
   };
-  const period = () => (fl.includes('range') ? `${fmtDate(f.from)} – ${fmtDate(f.to)}` : fmtDate(f.date));
+  const period = () => (fl.includes('range') ? `${fmtDate(f.from)} – ${fmtDate(f.to)}` : fl.includes('velocity') ? `Last ${f.days} days` : fmtDate(f.date));
   $el.on('submit', '.rep-filters', (e) => { e.preventDefault(); run(); });
   $el.on('change', '.rep-filters select', run);
   $el.on('click', '[data-range]', function () { const [a, b] = rangeFor(this.dataset.range); $el.find('[name=from]').val(a); $el.find('[name=to]').val(b); run(); });
@@ -419,7 +433,7 @@ async function renderReport(el, key) {
     downloadFile(`${key}-${fl.includes('range') ? f.from + '_' + f.to : f.date}.csv`, '﻿' + toCSV(rows), 'text/csv;charset=utf-8');
   });
   if (!(fl.includes('customer*') || fl.includes('supplier*'))) await run();
-  else $el.find('.rep-out').html(UI.emptyState(`Select a ${fl.includes('customer*') ? 'customer' : 'supplier'} to view the ledger`, 'person'));
+  else $el.find('.rep-out').html(UI.emptyState(`Select a ${fl.includes('customer*') ? 'pharmacy' : 'company'} to view the ledger`, 'person'));
 }
 
 export default {

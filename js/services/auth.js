@@ -17,12 +17,14 @@ const ERRORS = {
 };
 const GENERIC = 'Login failed. Try again.';
 
-export const ROLES = { admin: 'Owner', manager: 'Manager', cashier: 'Cashier' };
+export const ROLES = { admin: 'Owner', manager: 'Manager', cashier: 'Billing operator', salesman: 'Salesman' };
 
-const CASHIER = ['sale.create', 'party.edit', 'voucher.create', 'reports.view'];
+const SALESMAN = ['order.manage', 'voucher.create', 'party.edit', 'reports.view'];
+const CASHIER = [...SALESMAN, 'sale.create', 'delivery.manage'];
 const MANAGER = [...CASHIER, 'sale.edit', 'sale.void', 'sale.return', 'purchase.manage', 'product.edit', 'product.delete',
-  'party.delete', 'voucher.void', 'account.manage', 'stock.adjust', 'reports.profit', 'settings.manage', 'backup.export'];
-const PERMISSIONS = { cashier: CASHIER, manager: MANAGER, admin: ['*'] };
+  'party.delete', 'voucher.void', 'account.manage', 'stock.adjust', 'reports.profit', 'settings.manage', 'backup.export',
+  'order.approve', 'credit.override', 'salesman.manage', 'scheme.manage', 'claims.manage'];
+const PERMISSIONS = { salesman: SALESMAN, cashier: CASHIER, manager: MANAGER, admin: ['*'] };
 
 let current = null;
 

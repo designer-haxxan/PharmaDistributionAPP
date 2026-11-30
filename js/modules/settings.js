@@ -1,8 +1,9 @@
-// Settings: business profile, tax & numbering, printer, appearance, account, data tools.
+// Settings: distributor profile, trade & credit rules, tax, invoice, numbering, printer, appearance, account and data tools.
 import { CONFIG } from '../config.js';
 import * as UI from '../core/ui.js';
 import { esc, num, fmtDateTime } from '../core/utils.js';
-import { getSettings, saveSettings } from '../core/settings.js';
+import { getSettings, saveSettings, DEFAULT_WARRANTY } from '../core/settings.js';
+import * as Demo from '../services/demo.js';
 import * as Auth from '../services/auth.js';
 import * as Posting from '../services/posting.js';
 import * as Printer from '../printer/printer.js';
@@ -24,35 +25,57 @@ export default {
     const ro = manage ? '' : 'disabled';
     const P = s.prefixes;
     $el.html(UI.pageHeader('Settings') + `<div class="row g-3"><div class="col-lg-6">
-      ${section('Business profile', 'shop', `<form class="f-business row g-2">
+      <div class="demo-box"></div>
+      ${section('Distributor profile', 'building', `<form class="f-business row g-2">
         <div class="col-12"><label class="form-label">Business name</label><input name="name" class="form-control" value="${esc(s.business.name)}" ${ro}></div>
-        <div class="col-12"><label class="form-label">Address</label><input name="address" class="form-control" value="${esc(s.business.address)}" ${ro}></div>
+        <div class="col-8"><label class="form-label">Address</label><input name="address" class="form-control" value="${esc(s.business.address)}" ${ro}></div>
+        <div class="col-4"><label class="form-label">City</label><input name="city" class="form-control" value="${esc(s.business.city || '')}" ${ro}></div>
         <div class="col-6"><label class="form-label">Phone</label><input name="phone" class="form-control" value="${esc(s.business.phone)}" ${ro}></div>
-        <div class="col-6"><label class="form-label">Tax / NTN no.</label><input name="taxNo" class="form-control" value="${esc(s.business.taxNo)}" ${ro}></div>
-        <div class="col-12"><label class="form-label">Drug sale license no.</label><input name="licenseNo" class="form-control" value="${esc(s.business.licenseNo || '')}" ${ro}></div>
-        <div class="col-8"><label class="form-label">Receipt footer</label><input name="footer" class="form-control" value="${esc(s.business.footer)}" ${ro}></div>
+        <div class="col-6"><label class="form-label">NTN</label><input name="taxNo" class="form-control" value="${esc(s.business.taxNo)}" ${ro}></div>
+        <div class="col-6"><label class="form-label">STRN</label><input name="strn" class="form-control" value="${esc(s.business.strn || '')}" ${ro}></div>
+        <div class="col-6"><label class="form-label">Drug sale licence no.</label><input name="licenseNo" class="form-control" value="${esc(s.business.licenseNo || '')}" ${ro}></div>
+        <div class="col-6"><label class="form-label">Licence valid to</label><input type="date" name="licenseExpiry" class="form-control" value="${esc(s.business.licenseExpiry || '')}" ${ro}></div>
+        <div class="col-12"><label class="form-label">Invoice footer / return policy</label><input name="footer" class="form-control" value="${esc(s.business.footer)}" ${ro}></div>
         <div class="col-4"><label class="form-label">Currency</label><input name="currency" class="form-control" maxlength="5" value="${esc(s.currency)}" ${ro}></div>
         ${manage ? '<div class="col-12"><button class="btn btn-primary">Save</button></div>' : ''}</form>`)}
-      ${section('Sales, stock & numbering', 'sliders', `<form class="f-sales row g-2">
-        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="taxEnabled" id="s-tax" ${s.taxEnabled ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-tax">Charge sales tax</label></div></div>
-        <div class="col-6"><label class="form-label">Tax rate (%)</label><input name="taxRate" class="form-control" inputmode="decimal" value="${s.taxRate}" ${ro}></div>
+      ${section('Credit control', 'shield-check', `<form class="f-credit row g-2">
+        <div class="col-12"><label class="form-label">When a rule is broken</label><select name="mode" class="form-select" ${ro}><option value="block" ${s.credit.mode === 'block' ? 'selected' : ''}>Block the invoice (manager may override with a reason)</option><option value="warn" ${s.credit.mode === 'warn' ? 'selected' : ''}>Warn only</option></select></div>
+        <div class="col-6"><label class="form-label">Default credit days</label><input name="creditDays" type="number" min="0" max="730" class="form-control" value="${esc(s.creditDays)}" ${ro}></div>
+        <div class="col-6"><label class="form-label">Block when overdue by (days)</label><input name="overdueDays" type="number" min="0" max="365" class="form-control" value="${esc(s.credit.overdueDays)}" ${ro}><div class="form-text">0 = ignore overdue</div></div>
+        <div class="col-6"><label class="form-label">Maximum manual discount %</label><input name="maxDiscPct" class="form-control" inputmode="decimal" value="${s.credit.maxDiscPct || ''}" placeholder="no limit" ${ro}></div>
+        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="includeCheques" id="s-chq" ${s.credit.includeCheques ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-chq">Count uncleared cheques against the credit limit</label></div></div>
+        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="licenseCheck" id="s-lic" ${s.credit.licenseCheck ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-lic">Stop supply to pharmacies with an expired drug licence</label></div></div>
+        ${manage ? '<div class="col-12"><button class="btn btn-primary">Save</button></div>' : ''}</form>`)}
+      ${section('Invoice', 'file-earmark-text', `<form class="f-invoice row g-2">
+        <div class="col-6"><label class="form-label">Invoice paper</label><select name="format" class="form-select" ${ro}>${[['a4', 'A4 page'], ['a5', 'A5 half page'], ['thermal', 'Thermal receipt']].map(([v, l]) => `<option value="${v}" ${s.invoice.format === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="col-6 d-flex flex-column justify-content-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="showMrp" id="s-mrp" ${s.invoice.showMrp ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-mrp">Show MRP</label></div><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="showPreviousBalance" id="s-prev" ${s.invoice.showPreviousBalance ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-prev">Show previous balance</label></div></div>
+        <div class="col-12"><label class="form-label">Drug warranty printed on invoices</label><textarea name="warranty" class="form-control small" rows="4" ${ro}>${esc(s.invoice.warranty)}</textarea><div class="form-text">Confirm this wording against your drug licence and legal adviser before use.</div></div>
+        ${manage ? '<div class="col-12 d-flex gap-2"><button class="btn btn-primary">Save</button><button type="button" class="btn btn-outline-secondary btn-warranty-reset">Default wording</button></div>' : ''}</form>`)}
+      ${section('Pricing, tax, stock & numbering', 'sliders', `<form class="f-sales row g-2">
+        <div class="col-12"><label class="form-label">Trade price when a product has none (% of MRP)</label><input name="tpPercent" class="form-control" inputmode="decimal" value="${s.tpPercent}" ${ro}></div>
+        <div class="col-6"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="taxEnabled" id="s-tax" ${s.taxEnabled ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-tax">Charge sales tax</label></div></div>
+        <div class="col-6"><label class="form-label">Sales tax rate (%)</label><input name="taxRate" class="form-control" inputmode="decimal" value="${s.taxRate}" ${ro}></div>
+        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="advEnabled" id="s-adv" ${s.advanceTax.enabled ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-adv">Collect advance income tax from pharmacies (u/s 236H)</label></div></div>
+        <div class="col-6"><label class="form-label">Filer rate (%)</label><input name="advFiler" class="form-control" inputmode="decimal" value="${s.advanceTax.filer}" ${ro}></div>
+        <div class="col-6"><label class="form-label">Non-filer rate (%)</label><input name="advNonFiler" class="form-control" inputmode="decimal" value="${s.advanceTax.nonFiler}" ${ro}></div>
+        <div class="col-12 form-text">Tax rates change with each Finance Act. Check the current FBR rates with your tax adviser.</div>
         <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="allowNegativeStock" id="s-neg" ${s.allowNegativeStock ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-neg">Allow selling when stock is insufficient</label></div></div>
         <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="updatePurchasePrice" id="s-upp" ${s.updatePurchasePrice ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-upp">Update product cost price from latest purchase</label></div></div>
         <div class="col-12 small text-body-secondary mt-2">Document number prefixes (use a different prefix on each device if several devices sell at the same time)</div>
-        ${[['sale', 'Sale'], ['purchase', 'Purchase'], ['saleReturn', 'Sale return'], ['purchaseReturn', 'Purchase return'], ['receipt', 'Receipt'], ['payment', 'Payment'], ['transfer', 'Transfer'], ['adjustment', 'Adjustment']]
+        ${[['sale', 'Invoice'], ['order', 'Order'], ['purchase', 'Purchase'], ['saleReturn', 'Sale return'], ['purchaseReturn', 'Purchase return'], ['receipt', 'Receipt'], ['payment', 'Payment'], ['transfer', 'Transfer'], ['adjustment', 'Adjustment'], ['cheque', 'Cheque'], ['claim', 'Claim'], ['loadsheet', 'Load sheet']]
           .map(([k, l]) => `<div class="col-6 col-md-3"><label class="form-label small">${l}</label><input name="p_${k}" class="form-control form-control-sm" maxlength="12" value="${esc(P[k])}" ${ro} pattern="[A-Za-z0-9]+"></div>`).join('')}
         ${manage ? '<div class="col-12"><button class="btn btn-primary">Save</button></div>' : ''}</form>`)}
-      ${section('Batches, expiry, prescriptions & credit', 'hourglass-split', `<form class="f-expiry row g-2">
+      ${section('Batches, expiry & controlled drugs', 'hourglass-split', `<form class="f-expiry row g-2">
         <div class="col-6"><label class="form-label">"Expiring soon" warning</label><div class="input-group"><input name="nearExpiryDays" type="number" min="0" max="730" class="form-control" value="${esc(s.nearExpiryDays)}" ${ro}><span class="input-group-text">days</span></div></div>
-        <div class="col-6"><label class="form-label">Default credit period</label><div class="input-group"><input name="creditDays" type="number" min="0" max="730" class="form-control" value="${esc(s.creditDays)}" ${ro}><span class="input-group-text">days</span></div><div class="form-text">0 = no automatic due date</div></div>
+        <div class="col-6"><label class="form-label">Minimum shelf life to supply</label><div class="input-group"><input name="minShelfDays" type="number" min="0" max="730" class="form-control" value="${esc(s.minShelfDays)}" ${ro}><span class="input-group-text">days</span></div><div class="form-text">Shorter-dated batches are not picked for pharmacies</div></div>
         <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="allowExpiredSale" id="s-exps" ${s.allowExpiredSale ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-exps">Allow selling expired batches (not recommended)</label></div></div>
-        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="rxControlled" id="s-rxc" ${s.rx.requireForControlled ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-rxc">Require patient &amp; doctor for controlled drugs</label></div></div>
-        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="rxAsk" id="s-rxa" ${s.rx.askForRx ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-rxa">Ask for prescription details when selling Rx medicines (optional to fill)</label></div></div>
+        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="rxControlled" id="s-rxc" ${s.rx.requireForControlled ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-rxc">Require receiver &amp; doctor on invoices with controlled drugs</label></div></div>
+        <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="rxAsk" id="s-rxa" ${s.rx.askForRx ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-rxa">Offer prescription fields for Rx and controlled drugs (optional)</label></div></div>
         <div class="col-12 small text-body-secondary">Sales always take stock from the batch with the earliest expiry first (FEFO). A specific batch can still be chosen on each cart line.</div>
         ${manage ? '<div class="col-12"><button class="btn btn-primary">Save</button></div>' : ''}</form>`)}
       ${section('Appearance', 'palette', `<select class="form-select f-theme"><option value="auto">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></select>`)}
     </div><div class="col-lg-6">
-      ${section('Receipt printer', 'printer', `
+      ${section('Receipt printer', 'printer', `<div class="small text-body-secondary mb-2">Used for payment receipts, and for invoices when the invoice paper is set to Thermal.</div>
         <div class="alert ${cap.webBluetooth ? 'alert-info' : 'alert-secondary'} small py-2">${esc(cap.note)}</div>
         <form class="f-printer row g-2">
           <div class="col-12"><label class="form-label">Print method</label><select name="method" class="form-select">
@@ -103,7 +126,7 @@ export default {
       e.preventDefault();
       const v = Object.fromEntries(new FormData(e.target).entries());
       if (!v.name.trim()) return UI.toast('Business name is required', 'warning');
-      saveSettings({ business: { name: v.name.trim(), address: v.address.trim(), phone: v.phone.trim(), taxNo: v.taxNo.trim(), licenseNo: (v.licenseNo || '').trim(), footer: v.footer.trim() }, currency: v.currency.trim() || 'Rs' });
+      saveSettings({ business: { name: v.name.trim(), address: v.address.trim(), city: v.city.trim(), phone: v.phone.trim(), taxNo: v.taxNo.trim(), strn: v.strn.trim(), licenseNo: v.licenseNo.trim(), licenseExpiry: v.licenseExpiry, footer: v.footer.trim() }, currency: v.currency.trim() || 'Rs' });
       UI.toast('Business profile saved');
     });
     $el.on('submit', '.f-sales', (e) => {
@@ -117,17 +140,47 @@ export default {
         if (!/^[A-Z0-9]{1,12}$/.test(p)) return UI.toast(`Invalid prefix for ${k}. Use letters and digits only.`, 'warning');
         prefixes[k] = p;
       }
-      saveSettings({ taxEnabled: f.taxEnabled.checked, taxRate: rate, allowNegativeStock: f.allowNegativeStock.checked, updatePurchasePrice: f.updatePurchasePrice.checked, prefixes });
+      const pct = (x) => num(x) >= 0 && num(x) <= 100;
+      if (!(num(v.tpPercent) > 0 && pct(v.tpPercent)) || !pct(v.advFiler) || !pct(v.advNonFiler)) return UI.toast('Enter percentages between 0 and 100', 'warning');
+      saveSettings({ taxEnabled: f.taxEnabled.checked, taxRate: rate, allowNegativeStock: f.allowNegativeStock.checked, updatePurchasePrice: f.updatePurchasePrice.checked, prefixes,
+        tpPercent: num(v.tpPercent), advanceTax: { enabled: f.advEnabled.checked, filer: num(v.advFiler), nonFiler: num(v.advNonFiler) } });
       UI.toast('Settings saved');
     });
     $el.on('submit', '.f-expiry', (e) => {
       e.preventDefault();
       const f = e.target;
-      const nd = parseInt(f.nearExpiryDays.value, 10); const cd = parseInt(f.creditDays.value, 10);
-      if (!(nd >= 0 && nd <= 730) || !(cd >= 0 && cd <= 730)) return UI.toast('Enter days between 0 and 730', 'warning');
-      saveSettings({ nearExpiryDays: nd, creditDays: cd, allowExpiredSale: f.allowExpiredSale.checked,
+      const nd = parseInt(f.nearExpiryDays.value, 10); const ms = parseInt(f.minShelfDays.value, 10);
+      if (!(nd >= 0 && nd <= 730) || !(ms >= 0 && ms <= 730)) return UI.toast('Enter days between 0 and 730', 'warning');
+      saveSettings({ nearExpiryDays: nd, minShelfDays: ms, allowExpiredSale: f.allowExpiredSale.checked,
         rx: { requireForControlled: f.rxControlled.checked, askForRx: f.rxAsk.checked } });
-      UI.toast('Expiry, prescription & credit settings saved');
+      UI.toast('Expiry settings saved');
+    });
+    $el.on('submit', '.f-credit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const cd = parseInt(f.creditDays.value, 10); const od = parseInt(f.overdueDays.value, 10); const md = num(f.maxDiscPct.value);
+      if (!(cd >= 0 && cd <= 730) || !(od >= 0 && od <= 365) || md < 0 || md > 100) return UI.toast('Check the days and discount values', 'warning');
+      saveSettings({ creditDays: cd, credit: { mode: f.mode.value, overdueDays: od, maxDiscPct: md, includeCheques: f.includeCheques.checked, licenseCheck: f.licenseCheck.checked } });
+      UI.toast('Credit rules saved');
+    });
+    $el.on('submit', '.f-invoice', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      saveSettings({ invoice: { format: f.format.value, warranty: f.warranty.value.trim(), showMrp: f.showMrp.checked, showPreviousBalance: f.showPreviousBalance.checked } });
+      UI.toast('Invoice settings saved');
+    });
+    $el.on('click', '.btn-warranty-reset', () => $el.find('.f-invoice [name=warranty]').val(DEFAULT_WARRANTY));
+    if (manage && await Demo.isEmpty()) {
+      $el.find('.demo-box').html(`<div class="card mb-3 border-primary"><div class="card-body"><h2 class="h6"><i class="bi bi-database-add me-2"></i>Try it with sample data</h2><p class="small text-body-secondary">Adds fictitious companies, products, salesmen, areas, pharmacies and six weeks of purchases, invoices, recovery, cheques, orders and a claim, so every screen has something to show. Offered only while the database is empty. To clear it later, restore an empty backup — download one now from Backup &amp; Restore if you want that option.</p><button class="btn btn-primary btn-demo"><i class="bi bi-magic me-1"></i>Load sample data</button> <span class="small demo-progress ms-2"></span></div></div>`);
+    }
+    $el.on('click', '.btn-demo', async function () {
+      if (!await UI.confirmDialog('Load sample data into this empty database?', { okLabel: 'Load sample data' })) return;
+      $(this).prop('disabled', true);
+      UI.loading(true, 'Creating sample data…');
+      try {
+        await Demo.loadDemoData((msg) => $('#loading-overlay .loading-text').text(msg));
+        UI.toast('Sample data loaded'); location.hash = '#/dashboard';
+      } catch (e) { UI.toastError(e); } finally { UI.loading(false); }
     });
     $el.on('submit', '.f-wa', (e) => {
       e.preventDefault();

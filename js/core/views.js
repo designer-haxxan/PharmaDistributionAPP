@@ -9,12 +9,14 @@ const REF_ROUTES = {
   sale: (id) => `#/sales/${id}`, purchase: (id) => `#/purchases/${id}`,
   saleReturn: (id) => `#/returns/sale/${id}`, purchaseReturn: (id) => `#/returns/purchase/${id}`,
   receipt: (id) => `#/vouchers/${id}`, payment: (id) => `#/vouchers/${id}`, transfer: (id) => `#/vouchers/${id}`,
+  cheque: (id) => `#/recovery/cheque/${id}`, chequeClear: (id) => `#/recovery/cheque/${id}`, chequeBounce: (id) => `#/recovery/cheque/${id}`, claim: (id) => `#/claims/${id}`,
 };
-export const REF_LABELS = { sale: 'Sale', purchase: 'Purchase', saleReturn: 'Sale return', purchaseReturn: 'Purchase return', receipt: 'Receipt', payment: 'Payment', transfer: 'Transfer', opening: 'Opening balance' };
+export const REF_LABELS = { sale: 'Invoice', purchase: 'Purchase', saleReturn: 'Sale return', purchaseReturn: 'Purchase return', receipt: 'Receipt', payment: 'Payment', transfer: 'Transfer', opening: 'Opening balance',
+  cheque: 'Cheque received', chequeClear: 'Cheque cleared', chequeBounce: 'Cheque bounced', claim: 'Claim settled' };
 
 export function refLink(refType, id, text) {
   const r = REF_ROUTES[refType];
-  return r ? `<a href="${r(encodeURIComponent(id))}">${esc(text)}</a>` : esc(text);
+  return r ? `<a href="${r(encodeURIComponent(String(id).replace(/:(clear|bounce|settle)$/, '')))}">${esc(text)}</a>` : esc(text);
 }
 
 // Balance with Dr/Cr suffix. debitNormal: true for customers/cash/bank/assets/expenses.
@@ -107,6 +109,25 @@ export function scheduleBadge(p) {
   if (p?.schedule === 'controlled') return '<span class="badge text-bg-danger" title="Controlled drug: patient and doctor required">CD</span>';
   if (p?.schedule === 'rx') return '<span class="badge text-bg-info" title="Prescription only">Rx</span>';
   return '';
+}
+
+// ---------- distribution ----------
+// Headline figure tile. tone: primary | success | warning | danger | info | secondary
+export function kpi({ label, value, icon, tone = 'primary', href = null, sub = '' }) {
+  const tag = href ? 'a' : 'div';
+  return `<${tag} class="card kpi" ${href ? `href="${esc(href)}"` : ''}><div class="kpi-icon tone-${tone}"><i class="bi bi-${icon}"></i></div>
+    <div class="min-w-0"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ''}</div></${tag}>`;
+}
+export const kpiRow = (tiles, cols = 'col-6 col-xl-3') => `<div class="row g-2 mb-3">${tiles.filter(Boolean).map((t) => `<div class="${cols}">${kpi(t)}</div>`).join('')}</div>`;
+export const statusBadge = (map, status) => { const [label, tone] = map[status] || [status, 'secondary']; return `<span class="badge text-bg-${tone}">${esc(label)}</span>`; };
+export const initials = (name) => String(name || '?').split(/\s+/).slice(0, 2).map((w) => w[0] || '').join('').toUpperCase();
+export const bonusTag = (bonus, title = '') => (bonus > 0 ? `<span class="bonus-tag" title="${esc(title || 'Bonus (free) quantity')}"><i class="bi bi-gift"></i>+${fmtQty(bonus)}</span>` : '');
+export const DELIVERY_STATUS = { pending: ['To dispatch', 'warning'], dispatched: ['On the way', 'info'], delivered: ['Delivered', 'success'] };
+export function licenceBadge(party) {
+  const d = expiryDays(party?.licenseExpiry);
+  if (d === null) return party?.licenseNo ? '' : '<span class="badge text-bg-light border">No licence on file</span>';
+  if (d < 0) return '<span class="badge text-bg-danger">Licence expired</span>';
+  return d <= 60 ? `<span class="badge text-bg-warning">Licence ends in ${d}d</span>` : '';
 }
 
 // ---------- expiry ----------

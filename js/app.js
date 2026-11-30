@@ -1,35 +1,51 @@
 // Application bootstrap: service worker, database, authentication gate, navigation and routing.
 import { CONFIG } from './config.js';
-import { applyTheme, getSettings } from './core/settings.js';
+import { applyTheme, getSettings, saveSettings } from './core/settings.js';
 import * as UI from './core/ui.js';
-import { esc } from './core/utils.js';
-import { openDB } from './db/idb.js';
+import { esc, today, debounce } from './core/utils.js';
+import { openDB, getAll, getAllByIndex } from './db/idb.js';
 import * as Auth from './services/auth.js';
 import * as Catalog from './services/catalog.js';
 
 const $ = window.jQuery;
 
 // Route table: name → [loader, title, permission|null, icon, menu section]
+const salesmen = () => import('./modules/salesmen.js');
+const documents = () => import('./modules/documents.js');
+const stock = () => import('./modules/stock.js');
+const pos = () => import('./modules/pos.js');
 const ROUTES = {
-  dashboard: [() => import('./modules/dashboard.js'), 'Dashboard', null, 'house', 'Main'],
-  pos: [() => import('./modules/pos.js'), 'New Sale', 'sale.create', 'cart-plus', 'Main'],
-  sales: [() => import('./modules/documents.js'), 'Sales', null, 'receipt', 'Main'],
-  purchase: [() => import('./modules/pos.js'), 'New Purchase', 'purchase.manage', null, null],
-  purchases: [() => import('./modules/documents.js'), 'Purchases', 'purchase.manage', 'bag', 'Main'],
-  returns: [() => import('./modules/documents.js'), 'Returns', null, 'arrow-return-left', 'Main'],
-  products: [() => import('./modules/products.js'), 'Products', null, 'box-seam', 'Inventory'],
-  stock: [() => import('./modules/stock.js'), 'Stock', null, 'boxes', 'Inventory'],
-  expiry: [() => import('./modules/stock.js'), 'Expiry & batches', null, 'hourglass-split', 'Inventory'],
-  customers: [() => import('./modules/parties.js'), 'Customers', null, 'people', 'Parties'],
-  suppliers: [() => import('./modules/parties.js'), 'Suppliers', 'purchase.manage', 'truck', 'Parties'],
-  whatsapp: [() => import('./modules/whatsapp.js'), 'WhatsApp', null, 'whatsapp', 'Parties'],
-  vouchers: [() => import('./modules/vouchers.js'), 'Cash Book & Payments', 'voucher.create', 'cash-coin', 'Accounts'],
-  accounts: [() => import('./modules/accounts.js'), 'Accounts', 'account.manage', 'bank', 'Accounts'],
-  reports: [() => import('./reports/reports.js'), 'Reports', 'reports.view', 'bar-chart-line', 'Accounts'],
-  backup: [() => import('./modules/backup.js'), 'Backup & Restore', 'backup.export', 'cloud-arrow-down', 'Administration'],
+  dashboard: [() => import('./modules/dashboard.js'), 'Dashboard', null, 'grid-1x2', 'Overview'],
+  route: [() => import('./modules/route.js'), "Today's route", 'order.manage', 'signpost-split', 'Field sales'],
+  order: [pos, 'Book order', 'order.manage', 'clipboard-plus', 'Field sales'],
+  orders: [() => import('./modules/orders.js'), 'Orders', 'order.manage', 'clipboard-check', 'Field sales'],
+  pos: [pos, 'New invoice', 'sale.create', 'file-earmark-plus', 'Field sales'],
+  sales: [documents, 'Invoices', null, 'receipt', 'Field sales'],
+  delivery: [() => import('./modules/delivery.js'), 'Delivery & load sheets', 'delivery.manage', 'truck', 'Field sales'],
+  returns: [documents, 'Returns', null, 'arrow-return-left', 'Field sales'],
+  recovery: [() => import('./modules/recovery.js'), 'Recovery & cheques', 'voucher.create', 'wallet2', 'Recovery'],
+  credit: [() => import('./modules/recovery.js'), 'Credit control', null, 'shield-check', 'Recovery'],
+  vouchers: [() => import('./modules/vouchers.js'), 'Cash book', 'voucher.create', 'cash-coin', 'Recovery'],
+  customers: [() => import('./modules/parties.js'), 'Pharmacies', null, 'hospital', 'Network'],
+  salesmen: [salesmen, 'Salesmen & targets', null, 'person-badge', 'Network'],
+  areas: [salesmen, 'Areas & routes', null, 'geo-alt', 'Network'],
+  suppliers: [() => import('./modules/parties.js'), 'Companies', 'purchase.manage', 'building', 'Network'],
+  whatsapp: [() => import('./modules/whatsapp.js'), 'WhatsApp', null, 'whatsapp', 'Network'],
+  products: [() => import('./modules/products.js'), 'Products', null, 'capsule', 'Inventory'],
+  stock: [stock, 'Current stock', null, 'boxes', 'Inventory'],
+  statement: [() => import('./modules/statement.js'), 'Stock statement', null, 'table', 'Inventory'],
+  expiry: [stock, 'Expiry & batches', null, 'hourglass-split', 'Inventory'],
+  schemes: [() => import('./modules/schemes.js'), 'Schemes & bonus', null, 'gift', 'Inventory'],
+  purchase: [pos, 'New purchase', 'purchase.manage', null, null],
+  purchases: [documents, 'Purchases', 'purchase.manage', 'bag', 'Inventory'],
+  claims: [() => import('./modules/claims.js'), 'Company claims', 'claims.manage', 'clipboard2-pulse', 'Inventory'],
+  reports: [() => import('./reports/reports.js'), 'Reports', 'reports.view', 'bar-chart-line', 'Finance'],
+  accounts: [() => import('./modules/accounts.js'), 'Accounts', 'account.manage', 'bank', 'Finance'],
+  backup: [() => import('./modules/backup.js'), 'Backup & restore', 'backup.export', 'cloud-arrow-down', 'Administration'],
   settings: [() => import('./modules/settings.js'), 'Settings', null, 'gear', 'Administration'],
 };
-const FOCUS_ROUTES = new Set(['pos', 'purchase']);
+const FOCUS_ROUTES = new Set(['pos', 'order', 'purchase']);
+const visibleRoutes = () => Object.entries(ROUTES).filter(([, [, , perm, , sec]]) => sec && (!perm || Auth.can(perm)));
 
 let currentModule = null;
 let routeToken = 0;
@@ -95,17 +111,41 @@ window.addEventListener('offline', () => renderConn('offline'));
 // ---------- Navigation ----------
 function buildMenu() {
   let html = ''; let section = '';
-  for (const [name, [, title, perm, icon, sec]] of Object.entries(ROUTES)) {
-    if (!sec || (perm && !Auth.can(perm))) continue;
+  for (const [name, [, title, , icon, sec]] of visibleRoutes()) {
     if (sec !== section) { section = sec; html += `<div class="nav-section">${esc(sec)}</div>`; }
-    html += `<a class="nav-link" href="#/${name}" data-route="${name}"><i class="bi bi-${icon}"></i>${esc(title)}</a>`;
+    html += `<a class="nav-link" href="#/${name}" data-route="${name}"><i class="bi bi-${icon}"></i><span class="text-truncate">${esc(title)}</span></a>`;
   }
   $('.nav-menu').html(html);
   const u = Auth.user();
   $('#user-name').text(u.name);
   $('#user-role').text(Auth.ROLES[u.role] || u.role);
   $('#brand-name').text(getSettings().business.name || CONFIG.APP_NAME);
-  $('#bottom-nav [data-route="pos"]').toggleClass('d-none', !Auth.can('sale.create'));
+  $('#bottom-nav [data-route="order"]').toggleClass('d-none', !Auth.can('order.manage'));
+  $('#bottom-nav [data-route="route"]').toggleClass('d-none', !Auth.can('order.manage'));
+  markActive();
+  updateCounts();
+}
+
+// Small badges on the menu for work waiting to be done.
+const updateCounts = debounce(async () => {
+  if (!Auth.user()) return;
+  try {
+    const [pending, approved, cheques] = await Promise.all([getAllByIndex('orders', 'status', 'pending'), getAllByIndex('orders', 'status', 'approved'), getAll('cheques')]);
+    const due = cheques.filter((c) => c.status === 'pending' && c.chequeDate <= today()).length;
+    const set = (route, n) => {
+      const $a = $(`.nav-menu [data-route="${route}"]`);
+      $a.find('.nav-count').remove();
+      if (n) $a.append(`<span class="nav-count">${n}</span>`);
+    };
+    set('orders', pending.length + approved.length);
+    set('recovery', due);
+  } catch (e) { console.warn(e); }
+}, 250);
+
+let activeRoute = 'dashboard';
+function markActive() {
+  $('.nav-menu .nav-link, #bottom-nav a').removeClass('active');
+  $(`.nav-menu [data-route="${activeRoute}"], #bottom-nav [data-route="${activeRoute}"]`).addClass('active');
 }
 
 async function route() {
@@ -118,11 +158,13 @@ async function route() {
   try { currentModule?.destroy?.(); } catch (e) { console.warn(e); }
   currentModule = null;
   bootstrap.Offcanvas.getInstance('#menu-offcanvas')?.hide();
-  $('.nav-menu .nav-link, #bottom-nav a').removeClass('active');
-  $(`.nav-menu [data-route="${name}"], #bottom-nav [data-route="${name}"]`).addClass('active');
+  activeRoute = name; markActive();
   $('body').toggleClass('focus-mode', FOCUS_ROUTES.has(name));
   $('#topbar-title').text(title);
-  const $c = $('#content').off();
+  document.title = `${title} · ${CONFIG.APP_NAME}`;
+  // A fresh container per screen: handlers a screen delegates on it disappear with it.
+  const $c = $('<div class="screen"></div>');
+  $('#content').off().empty().append($c);
   if (perm && !Auth.can(perm)) { $c.html(UI.emptyState('You do not have permission to open this page.', 'shield-lock')); return; }
   $c.html(UI.spinner());
   try {
@@ -150,7 +192,7 @@ async function startApp() {
 }
 
 async function doLogout(forced = false, reason = '') {
-  if (!forced && !await UI.confirmDialog('Log out of this device? Your POS data stays on this device, but signing in again requires an internet connection.', { okLabel: 'Log out', okClass: 'btn-danger' })) return;
+  if (!forced && !await UI.confirmDialog('Log out of this device? Your data stays on this device, but signing in again requires an internet connection.', { okLabel: 'Log out', okClass: 'btn-danger' })) return;
   clearInterval(expiryTimer);
   try { currentModule?.destroy?.(); } catch { /* ignore */ }
   currentModule = null;
@@ -196,14 +238,28 @@ $('#toggle-pw').on('click', () => {
 });
 $('#logout-btn').on('click', () => doLogout(false));
 $('#install-btn').on('click', promptInstall);
+
+const themeIcon = () => $('#theme-toggle i').attr('class', document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'bi bi-sun' : 'bi bi-moon-stars');
+$('#theme-toggle').on('click', () => saveSettings({ theme: document.documentElement.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark' }));
+
+async function search() {
+  if (!Auth.user() || $('.modal.show').length) return;
+  const { openPalette } = await import('./core/palette.js');
+  openPalette(visibleRoutes().map(([name, [, title, , icon]]) => ({ name, title, icon })));
+}
+$('#open-search').on('click', search);
+document.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); search(); } });
+
 window.addEventListener('hashchange', route);
-document.addEventListener('settings:changed', () => { applyTheme(); if (Auth.user()) $('#brand-name').text(getSettings().business.name || CONFIG.APP_NAME); });
+document.addEventListener('data:changed', updateCounts);
+document.addEventListener('settings:changed', () => { applyTheme(); themeIcon(); if (Auth.user()) $('#brand-name').text(getSettings().business.name || CONFIG.APP_NAME); });
 document.addEventListener('auth:changed', () => { if (Auth.user()) buildMenu(); });
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', applyTheme);
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => { applyTheme(); themeIcon(); });
 
 // ---------- Boot ----------
 (async function boot() {
   applyTheme();
+  themeIcon();
   registerSW();
   if (!window.jQuery || !window.bootstrap) return fatal('Required libraries failed to load. Connect to the internet once so the app can be cached for offline use.');
   try { await openDB(); } catch (e) { return fatal('Could not open the local database: ' + (e.message || e)); }

@@ -27,10 +27,11 @@ export async function buildReceipt(kind, doc) {
     const list = items.length ? items : (doc.voidedItems || []);
     list.sort((a, b) => a.line - b.line);
     m.info.push([kind === 'sale' ? 'Customer' : 'Supplier', kind === 'sale' ? doc.customerName : doc.supplierName]);
-    m.items = list.map((i) => ({ name: i.name, qty: i.qty, unit: i.unit, rate: i.rate, discount: i.discount, amount: i.amount, batch: batchText(i) }));
+    m.items = list.map((i) => ({ name: i.name, qty: i.qty, unit: i.unit, rate: i.rate, discount: i.discount, amount: i.amount, batch: [i.bonus ? `Bonus ${fmtQty(i.bonus)} free` : '', batchText(i)].filter(Boolean).join(' | ') }));
     m.totals.push(['Subtotal', doc.subtotal]);
     if (doc.discount) m.totals.push(['Discount', -doc.discount]);
     if (doc.tax) m.totals.push([`Tax (${doc.taxRate}%)`, doc.tax]);
+    if (doc.advTax) m.totals.push([`Adv. tax (${doc.advRate}%)`, doc.advTax]);
     m.totals.push(['TOTAL', doc.total, true]);
     if (kind === 'sale' && doc.tendered > doc.paid) m.totals.push(['Cash tendered', doc.tendered]);
     m.totals.push(['Paid', doc.paid]);

@@ -1,5 +1,7 @@
 // Products & categories.
 import * as UI from '../core/ui.js';
+import { getSettings } from '../core/settings.js';
+import { tradePrice, retailPrice, packOf, offerText } from '../services/pricing.js';
 import { esc, fmtNum, fmtQty, num, debounce, compressImage, AppError } from '../core/utils.js';
 import { money, pager, expiryBadge, expiryState, stockText, productSub, scheduleBadge } from '../core/views.js';
 import * as Auth from '../services/auth.js';
@@ -41,7 +43,7 @@ export async function editProduct(product = null, prefill = {}) {
       <div class="col-6 col-md-2"><label class="form-label">Category</label><select name="categoryId" class="form-select"><option value="">—</option>${UI.options(cats, p.categoryId)}</select></div>
       <div class="col-12 col-md-8"><label class="form-label">Generic name / formula</label><input name="activeIngredient" class="form-control" list="generic-list" maxlength="150" value="${esc(p.activeIngredient)}" placeholder="e.g. Paracetamol, Amoxicillin + Clavulanic acid"><datalist id="generic-list">${generics.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
       <div class="col-6 col-md-4"><label class="form-label">Strength</label><input name="strength" class="form-control" maxlength="40" value="${esc(p.strength)}" placeholder="e.g. 500 mg, 250 mg/5 ml"></div>
-      <div class="col-6 col-md-4"><label class="form-label">Manufacturer / company</label><input name="company" class="form-control" list="company-list" maxlength="80" value="${esc(p.company)}" placeholder="e.g. GSK, Getz, Searle"><datalist id="company-list">${companies.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
+      <div class="col-6 col-md-4"><label class="form-label">Company (manufacturer) *</label><input name="company" class="form-control" list="company-list" maxlength="80" value="${esc(p.company)}" placeholder="e.g. GSK, Getz, Searle"><datalist id="company-list">${companies.map((c) => `<option value="${esc(c)}">`).join('')}</datalist></div>
       <div class="col-6 col-md-4"><label class="form-label">Registration no.</label><input name="regNo" class="form-control" maxlength="60" value="${esc(p.regNo)}" placeholder="DRAP reg. no."></div>
       <div class="col-6 col-md-4"><label class="form-label">Rack / shelf</label><input name="rack" class="form-control" maxlength="30" value="${esc(p.rack)}" placeholder="e.g. A3"></div>
       <div class="col-12 col-md-6"><label class="form-label">Schedule</label><select name="schedule" class="form-select">${Object.entries(Posting.SCHEDULES).map(([k, l]) => `<option value="${k}" ${(p.schedule || 'otc') === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -50,11 +52,15 @@ export async function editProduct(product = null, prefill = {}) {
       <div class="col-4"><label class="form-label">Single unit</label><input name="unit" class="form-control" list="unit-list" value="${esc(p.unit)}"><datalist id="unit-list">${UNITS.map((u) => `<option value="${u}">`).join('')}</datalist></div>
       <div class="col-4"><label class="form-label">Pack name</label><input name="packUnit" class="form-control" list="pack-list" maxlength="20" value="${esc(p.packUnit || '')}" placeholder="strip / box"><datalist id="pack-list">${PACKS.map((u) => `<option value="${u}">`).join('')}</datalist></div>
       <div class="col-4"><label class="form-label">Units per pack</label><input name="packQty" class="form-control" inputmode="decimal" value="${(p.packQty || 1) > 1 ? p.packQty : ''}" placeholder="1"></div>
-      <div class="col-6 col-md-3"><label class="form-label">Cost / unit</label><input name="purchasePrice" class="form-control" inputmode="decimal" value="${p.purchasePrice ?? ''}"></div>
-      <div class="col-6 col-md-3"><label class="form-label">Retail / unit *</label><input name="salePrice" class="form-control" inputmode="decimal" value="${p.salePrice ?? ''}"></div>
-      <div class="col-6 col-md-3 pack-f"><label class="form-label">Retail / pack</label><input name="packPrice" class="form-control" inputmode="decimal" value="${p.packPrice || ''}" placeholder="auto"></div>
-      <div class="col-6 col-md-3"><label class="form-label">Wholesale / unit</label><input name="wholesalePrice" class="form-control" inputmode="decimal" value="${p.wholesalePrice ?? ''}"></div>
-      <div class="col-12 small text-body-secondary pack-f">Enter the pack price (MRP) and the unit price is worked out for loose sales. Leave pack price empty to charge units × unit price.</div>
+      <div class="col-12 form-section">Prices</div>
+      <div class="col-6 col-md-4 pack-f"><label class="form-label">MRP / pack</label><input name="packPrice" class="form-control" inputmode="decimal" value="${p.packPrice || ''}" placeholder="auto"></div>
+      <div class="col-6 col-md-4 pack-f"><label class="form-label">Trade price (TP) / pack</label><input name="tradePackPrice" class="form-control" inputmode="decimal" value="${p.tradePackPrice || ''}" placeholder="${getSettings().tpPercent}% of MRP"></div>
+      <div class="col-6 col-md-4 pack-f"><label class="form-label">Cost / pack <span class="fw-normal">(from company)</span></label><input class="form-control f-costpack" inputmode="decimal" value="${(p.packQty || 1) > 1 && p.purchasePrice ? Math.round(p.purchasePrice * p.packQty * 100) / 100 : ''}"></div>
+      <div class="col-6 col-md-4"><label class="form-label">MRP / unit *</label><input name="salePrice" class="form-control" inputmode="decimal" value="${p.salePrice ?? ''}"></div>
+      <div class="col-6 col-md-4"><label class="form-label">TP / unit</label><input name="wholesalePrice" class="form-control" inputmode="decimal" value="${p.wholesalePrice || ''}" placeholder="${getSettings().tpPercent}% of MRP"></div>
+      <div class="col-6 col-md-4"><label class="form-label">Cost / unit</label><input name="purchasePrice" class="form-control" inputmode="decimal" value="${p.purchasePrice ?? ''}"></div>
+      <div class="col-12 small text-body-secondary">Distribution invoices charge the trade price. Enter pack prices and the unit prices are worked out; a trade price left empty is ${getSettings().tpPercent}% of MRP.</div>
+      <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="coldChain" id="pr-cold" ${p.coldChain ? 'checked' : ''}><label class="form-check-label" for="pr-cold"><i class="bi bi-snow text-info"></i> Cold chain item (2–8 °C) — flagged on loading sheets</label></div></div>
       <div class="col-12"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="trackStock" id="pr-track" ${p.trackStock !== false ? 'checked' : ''}><label class="form-check-label" for="pr-track">Track stock (turn off for services, e.g. BP check, injection fee)</label></div></div>
       <div class="col-12 stock-f"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="hasExpiry" id="pr-exp" ${p.hasExpiry !== false ? 'checked' : ''}><label class="form-check-label" for="pr-exp">Has batches with expiry dates — expiry required on purchase</label></div></div>
       <div class="col-4 stock-f"><label class="form-label">Opening stock (units)</label><input name="openingStock" class="form-control" inputmode="decimal" value="${p.openingStock ?? ''}"></div>
@@ -72,11 +78,11 @@ export async function editProduct(product = null, prefill = {}) {
       $m.on('change', '#pr-track', sync); sync();
       const syncPack = () => $m.find('.pack-f').toggleClass('d-none', !(num($m.find('[name=packQty]').val()) > 1));
       $m.on('input', '[name=packQty]', syncPack); syncPack();
-      // Pack price (MRP) → loose unit price.
-      $m.on('input', '[name=packPrice], [name=packQty]', () => {
-        const n = num($m.find('[name=packQty]').val()); const pp = num($m.find('[name=packPrice]').val());
-        if (n > 1 && pp > 0) $m.find('[name=salePrice]').val(Math.round((pp / n) * 100) / 100);
-      });
+      // Pack prices → unit prices.
+      const per = (from, to) => { const n = num($m.find('[name=packQty]').val()); const v = num($m.find(from).val()); if (n > 1 && v > 0) $m.find(to).val(Math.round((v / n) * 10000) / 10000); };
+      $m.on('input', '[name=packPrice], [name=packQty]', () => per('[name=packPrice]', '[name=salePrice]'));
+      $m.on('input', '[name=tradePackPrice], [name=packQty]', () => per('[name=tradePackPrice]', '[name=wholesalePrice]'));
+      $m.on('input', '.f-costpack', () => per('.f-costpack', '[name=purchasePrice]'));
       $m.find('.btn-gen-bc').on('click', () => $m.find('[name=barcode]').val(generateBarcode()));
       $m.find('.btn-scan-bc').on('click', async () => {
         $m.addClass('d-none'); $('.modal-backdrop').last().addClass('d-none');
@@ -94,6 +100,7 @@ export async function editProduct(product = null, prefill = {}) {
     onSubmit: async (v) => {
       if (v.salePrice === '' && !product) throw new AppError('Enter a sale price.');
       if (v.trackStock && v.hasExpiry && num(v.openingStock) > 0 && !v.openingExpiry && !product) throw new AppError('Enter the expiry date of the opening stock (or turn off expiry tracking).');
+      if (!v.company.trim()) throw new AppError('Enter the company (manufacturer): schemes, claims and stock statements are grouped by it.');
       const saved = await Posting.saveProduct({ ...v, id: product?.id, image, active: product ? v.active : true });
       UI.toast(product ? 'Product updated' : 'Product added');
       return saved;
@@ -159,7 +166,7 @@ async function renderList(el) {
         <div class="main"><div class="title">${esc(p.name)} ${scheduleBadge(p)} ${p.active ? '' : '<span class="badge text-bg-secondary">Inactive</span>'}</div>
           <div class="sub">${esc([productSub(p), Catalog.category(p.categoryId)?.name].filter(Boolean).join(' · ') || '—')}${p.rack ? ` · <i class="bi bi-geo-alt"></i>${esc(p.rack)}` : ''}</div>
           ${Catalog.nearestExpiry(p.id) ? `<div class="sub">${expiryBadge(Catalog.nearestExpiry(p.id), { short: true })}</div>` : ''}</div>
-        <div class="end"><div class="fw-semibold money">${money(p.salePrice)}${(p.packQty || 1) > 1 ? `<div class="sub">${esc(p.packUnit || 'pack')} ${fmtNum(p.packPrice || p.salePrice * p.packQty)}</div>` : ''}</div>
+        <div class="end"><div class="fw-semibold money">${money(tradePrice(p, packOf(p)))}<div class="sub">TP · MRP ${fmtNum(retailPrice(p, packOf(p)))}</div></div>
           <div class="sub ${low ? 'text-danger fw-semibold' : ''}">${p.trackStock === false ? 'service' : stockText(p)}</div></div></button>`;
     }, 60, UI.emptyState('No products found', 'box-seam', canEdit ? '<button class="btn btn-primary btn-sm mt-3 btn-add">Add product</button>' : ''));
   };
@@ -184,11 +191,10 @@ async function renderList(el) {
 async function productActions(p, redraw) {
   const subs = Catalog.substitutes(p);
   const m = UI.modal({ title: p.name, fullscreenMobile: false,
-    body: `<div class="row small mb-3">
-        <div class="col-6">Retail / ${esc(p.unit)}: <b>${money(p.salePrice)}</b></div><div class="col-6">Wholesale: <b>${money(p.wholesalePrice)}</b></div>
-        ${(p.packQty || 1) > 1 ? `<div class="col-6">Retail / ${esc(p.packUnit || 'pack')} of ${fmtQty(p.packQty)}: <b>${money(p.packPrice || p.salePrice * p.packQty)}</b></div><div class="col-6"></div>` : ''}
-        <div class="col-6">Cost / ${esc(p.unit)}: <b>${money(p.purchasePrice)}</b></div><div class="col-6">Stock: <b>${p.trackStock === false ? 'n/a' : stockText(p)}</b></div>
-        <div class="col-6">Margin: <b>${p.salePrice ? fmtNum(((p.salePrice - p.purchasePrice) / p.salePrice) * 100) + '%' : '—'}</b></div><div class="col-6">Min stock: <b>${fmtQty(p.minStock || 0)}</b></div>
+    body: `${offerText(Catalog.allSchemes(), p, null) ? `<div class="alert alert-warning py-2 small"><i class="bi bi-gift me-1"></i>Running scheme: <b>${esc(offerText(Catalog.allSchemes(), p, null))}</b></div>` : ''}<div class="row small mb-3">
+        <div class="col-6">TP / ${esc(packOf(p) > 1 ? p.packUnit || 'pack' : p.unit)}: <b>${money(tradePrice(p, packOf(p)))}</b></div><div class="col-6">MRP: <b>${money(retailPrice(p, packOf(p)))}</b></div>
+        ${Auth.can('reports.profit') ? `<div class="col-6">Cost: <b>${money((p.purchasePrice || 0) * packOf(p))}</b></div><div class="col-6">Margin on TP: <b>${tradePrice(p, 1) ? fmtNum(((tradePrice(p, 1) - p.purchasePrice) / tradePrice(p, 1)) * 100) + '%' : '—'}</b></div>` : ''}
+        <div class="col-6">Stock: <b>${p.trackStock === false ? 'n/a' : stockText(p)}</b></div><div class="col-6">Min stock: <b>${fmtQty(p.minStock || 0)}</b></div>
         ${p.company ? `<div class="col-6">Manufacturer: <b>${esc(p.company)}</b></div>` : ''}${p.regNo ? `<div class="col-6">Reg no: <b>${esc(p.regNo)}</b></div>` : ''}
         ${p.rack ? `<div class="col-6">Rack: <b>${esc(p.rack)}</b></div>` : ''}${p.schedule && p.schedule !== 'otc' ? `<div class="col-6">Schedule: <b>${esc(Posting.SCHEDULES[p.schedule])}</b></div>` : ''}
         ${p.activeIngredient ? `<div class="col-12">Generic: <b>${esc([p.activeIngredient, p.strength].filter(Boolean).join(' '))}</b></div>` : ''}</div>
@@ -196,12 +202,14 @@ async function productActions(p, redraw) {
       ${Catalog.batches(p.id).length ? `<div class="list-card mb-3">${Catalog.batches(p.id).map((b) => `<div class="list-row"><div class="main"><div class="title">Batch ${esc(b.batchNo)}</div><div class="sub">${expiryBadge(b.expiry)}</div></div><div class="end fw-semibold">${fmtQty(b.qty)} ${esc(p.unit)}</div></div>`).join('')}</div>` : ''}
       <div class="d-grid gap-2">
         <button class="btn btn-primary btn-edit"><i class="bi bi-pencil me-1"></i>Edit product</button>
+        ${Auth.can('scheme.manage') ? '<button class="btn btn-outline-secondary btn-scheme"><i class="bi bi-gift me-1"></i>Add bonus / discount scheme</button>' : ''}
         <a class="btn btn-outline-secondary" href="#/stock/${encodeURIComponent(p.id)}"><i class="bi bi-clock-history me-1"></i>Stock ledger</a>
         ${Auth.can('stock.adjust') && p.trackStock !== false ? `<a class="btn btn-outline-secondary" href="#/stock/adjust/${encodeURIComponent(p.id)}"><i class="bi bi-sliders me-1"></i>Adjust stock</a>` : ''}
         ${Auth.can('product.delete') ? '<button class="btn btn-outline-danger btn-del"><i class="bi bi-trash me-1"></i>Delete</button>' : ''}
       </div>` });
   m.$el.find('a').on('click', () => m.close());
   m.$el.find('.btn-edit').on('click', async () => { m.close(); await m.closed; if (await editProduct(p)) redraw(); });
+  m.$el.find('.btn-scheme').on('click', async () => { m.close(); await m.closed; const { editScheme } = await import('./schemes.js'); if (await editScheme(null, { productId: p.id })) redraw(); });
   m.$el.find('.btn-del').on('click', async () => {
     m.close(); await m.closed;
     if (!await UI.confirmDialog(`Delete "${p.name}"? Products with transactions are deactivated instead.`, { okLabel: 'Delete', okClass: 'btn-danger' })) return;

@@ -19,8 +19,8 @@ async function counterOptions(type, q) {
   if (type === 'transfer') {
     accounts.filter((a) => ['cash', 'bank'].includes(a.type)).forEach((a) => out.push({ id: a.id, title: a.name, subtitle: 'Cash/Bank', right: fmtNum(bal.get(a.id)?.balance || 0) }));
   } else {
-    Catalog.searchParties('customers', q, 30).forEach((p) => out.push({ id: 'C:' + p.id, title: p.name, subtitle: 'Customer' + (p.phone ? ' · ' + p.phone : ''), right: balText(bal.get('C:' + p.id)?.balance || 0, true).replace(/&amp;/g, '&') }));
-    if (Auth.can('purchase.manage')) Catalog.searchParties('suppliers', q, 30).forEach((p) => out.push({ id: 'S:' + p.id, title: p.name, subtitle: 'Supplier' + (p.phone ? ' · ' + p.phone : ''), right: balText(bal.get('S:' + p.id)?.balance || 0, false).replace(/&amp;/g, '&') }));
+    Catalog.searchParties('customers', q, 30).forEach((p) => out.push({ id: 'C:' + p.id, title: p.name, subtitle: 'Customer · pharmacy' + (p.phone ? ' · ' + p.phone : ''), right: balText(bal.get('C:' + p.id)?.balance || 0, true).replace(/&amp;/g, '&') }));
+    if (Auth.can('purchase.manage')) Catalog.searchParties('suppliers', q, 30).forEach((p) => out.push({ id: 'S:' + p.id, title: p.name, subtitle: 'Company' + (p.phone ? ' · ' + p.phone : ''), right: balText(bal.get('S:' + p.id)?.balance || 0, false).replace(/&amp;/g, '&') }));
     if (Auth.can('account.manage')) {
       accounts.filter((a) => !['cash', 'bank'].includes(a.type) && !['sales', 'sales_returns', 'purchases', 'purchase_returns'].includes(a.id))
         .forEach((a) => out.push({ id: a.id, title: a.name, subtitle: Posting.ACCOUNT_TYPES[a.type] + ' account', right: '' }));
@@ -38,7 +38,7 @@ async function nameOf(accId) {
 }
 
 // Opens the voucher dialog. Returns the saved voucher or null.
-export async function newVoucher({ type = 'receipt', counterAccountId = null, accountId = null } = {}) {
+export async function newVoucher({ type = 'receipt', counterAccountId = null, accountId = null, amount = '' } = {}) {
   const payAccounts = (await idb.getAll('accounts')).filter((a) => ['cash', 'bank'].includes(a.type) && a.active);
   let counter = counterAccountId ? { id: counterAccountId, title: await nameOf(counterAccountId) } : null;
   const id = uuid();
@@ -52,7 +52,7 @@ export async function newVoucher({ type = 'receipt', counterAccountId = null, ac
       <button type="button" class="btn btn-light w-100 text-start mb-2 v-counter"><span></span><i class="bi bi-chevron-right float-end"></i></button>
       <div class="row g-2">
         <div class="col-6"><label class="form-label v-acc-label">Account</label><select name="accountId" class="form-select">${UI.options(payAccounts, accountId || 'cash')}</select></div>
-        <div class="col-6"><label class="form-label">Amount</label><input name="amount" class="form-control money" inputmode="decimal" required></div>
+        <div class="col-6"><label class="form-label">Amount</label><input name="amount" class="form-control money" inputmode="decimal" value="${amount || ''}" required></div>
         <div class="col-6"><label class="form-label">Date</label><input type="date" name="date" class="form-control" value="${today()}" ${Auth.can('account.manage') ? '' : 'readonly'} max="${today()}"></div>
         <div class="col-6"><label class="form-label">Method / Ref</label><input name="method" class="form-control" placeholder="Cash, cheque no…"></div>
         <div class="col-12"><label class="form-label">Note</label><input name="note" class="form-control"></div>
@@ -86,7 +86,10 @@ export async function newVoucher({ type = 'receipt', counterAccountId = null, ac
     onSubmit: async (v) => {
       if (!counter) throw new AppError('Select who/what this entry is for.');
       if (!(num(v.amount) > 0)) throw new AppError('Enter an amount greater than zero.');
-      const { doc } = await Posting.saveVoucher({ id, type: v.type, date: v.date, accountId: v.accountId, counterAccountId: counter.id, amount: v.amount, method: v.method, note: v.note });
+      // Money from a pharmacy counts towards its salesman's recovery.
+      const pa = Posting.parseAccount(counter.id);
+      const salesmanId = pa.kind === 'customers' ? Catalog.party('customers', pa.id)?.salesmanId : '';
+      const { doc } = await Posting.saveVoucher({ id, type: v.type, date: v.date, accountId: v.accountId, counterAccountId: counter.id, amount: v.amount, method: v.method, note: v.note, salesmanId });
       saved = doc;
       UI.toast(`${doc.number} saved`);
       if (v.print) setTimeout(() => Printer.printDocument('voucher', doc), 300);
@@ -144,6 +147,8 @@ async function renderDetail(el, id) {
         <dt class="col-5 col-sm-3">${partyLabel}</dt><dd class="col-7 col-sm-9">${counterLink ? `<a href="${counterLink}">${esc(v.counterName)}</a>` : esc(v.counterName)}</dd>
         <dt class="col-5 col-sm-3">${v.type === 'receipt' ? 'Into account' : 'From account'}</dt><dd class="col-7 col-sm-9">${esc(v.accountName)}</dd>
         <dt class="col-5 col-sm-3">Date</dt><dd class="col-7 col-sm-9">${fmtDate(v.date)}</dd>
+        ${v.salesmanName ? `<dt class="col-5 col-sm-3">Salesman</dt><dd class="col-7 col-sm-9">${esc(v.salesmanName)}</dd>` : ''}
+        ${v.allocations?.length ? `<dt class="col-5 col-sm-3">Applied to bills</dt><dd class="col-7 col-sm-9">${v.allocations.map((a) => `${(a.type || 'sale') === 'sale' ? `<a href="#/sales/${encodeURIComponent(a.saleId)}">${esc(a.saleNo)}</a>` : esc(a.saleNo)} ${fmtNum(a.amount)}`).join(', ')}</dd>` : ''}
         ${v.method ? `<dt class="col-5 col-sm-3">Method / Ref</dt><dd class="col-7 col-sm-9">${esc(v.method)}</dd>` : ''}
         ${v.note ? `<dt class="col-5 col-sm-3">Note</dt><dd class="col-7 col-sm-9">${esc(v.note)}</dd>` : ''}
         <dt class="col-5 col-sm-3">Entered by</dt><dd class="col-7 col-sm-9">${esc(v.userName)} · ${fmtDateTime(v.createdAt)}</dd>

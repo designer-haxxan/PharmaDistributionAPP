@@ -8,7 +8,9 @@ import * as Auth from './auth.js';
 import * as Catalog from './catalog.js';
 import { normalizeBatches } from '../db/batches.js';
 
-export const FORMAT = 'saleapp-pos-backup';
+export const FORMAT = 'disterp-pharma-backup';
+// The retail pharmacy app's backups restore here too (products, parties, stock and ledgers carry over).
+const ACCEPTED = new Set([FORMAT, 'saleapp-pos-backup']);
 
 // Required fields per collection (id/key checked separately).
 const REQUIRED = {
@@ -17,11 +19,13 @@ const REQUIRED = {
   saleReturns: ['number', 'date', 'saleId', 'items'], purchaseReturns: ['number', 'date', 'purchaseId', 'items'], vouchers: ['number', 'date', 'amount'],
   entries: ['txnId', 'accountId', 'date', 'debit', 'credit'], stockMoves: ['productId', 'date', 'qty', 'refId'], adjustments: ['number', 'date', 'items'],
   batches: ['productId', 'batchNo'], waLog: ['at'],
+  salesmen: ['name'], areas: ['name'], schemes: ['type'], orders: ['number', 'date', 'items'], visits: ['date', 'customerId'],
+  cheques: ['number', 'date', 'amount'], claims: ['number', 'date', 'items'], loadsheets: ['number', 'date', 'lines'],
 };
 // Collections added in later backup versions; older backups simply don't have them.
-const ADDED_LATER = new Set(['batches', 'waLog']);
+const ADDED_LATER = { batches: 2, waLog: 2, salesmen: 3, areas: 3, schemes: 3, orders: 3, visits: 3, cheques: 3, claims: 3, loadsheets: 3 };
 const DOC_STORES = { sales: ['saleItems', 'saleId'], purchases: ['purchaseItems', 'purchaseId'], saleReturns: null, purchaseReturns: null, vouchers: null, adjustments: null };
-const NUMBERED = ['sales', 'purchases', 'saleReturns', 'purchaseReturns', 'vouchers', 'adjustments'];
+const NUMBERED = ['sales', 'purchases', 'saleReturns', 'purchaseReturns', 'vouchers', 'adjustments', 'orders', 'cheques', 'claims', 'loadsheets'];
 
 async function sha256(text) {
   if (!crypto?.subtle) return null;
@@ -48,7 +52,7 @@ export async function createBackup() {
 export function validateBackup(obj) {
   const errors = []; const warnings = [];
   if (!obj || typeof obj !== 'object') return { ok: false, errors: ['The file is not a valid JSON object.'], warnings };
-  if (obj.format !== FORMAT) errors.push('This file is not a SaleAPP POS backup.');
+  if (!ACCEPTED.has(obj.format)) errors.push('This file is not a DistERP or PharmaSale backup.');
   if (!Number.isInteger(obj.backupVersion)) errors.push('Missing backup version.');
   else if (obj.backupVersion > CONFIG.BACKUP_VERSION) errors.push(`This backup was made by a newer app version (backup v${obj.backupVersion}). Update the app first.`);
   if (obj.schemaVersion > CONFIG.SCHEMA_VERSION) errors.push(`Unsupported database schema version ${obj.schemaVersion}.`);
@@ -58,7 +62,7 @@ export function validateBackup(obj) {
   for (const store of DATA_STORES) {
     const list = obj.data[store];
     if (list === undefined) {
-      if (!(ADDED_LATER.has(store) && obj.backupVersion < 2)) warnings.push(`Collection "${store}" is missing (treated as empty).`);
+      if (!(obj.backupVersion < (ADDED_LATER[store] || 0))) warnings.push(`Collection "${store}" is missing (treated as empty).`);
       counts[store] = 0; continue;
     }
     if (!Array.isArray(list)) { errors.push(`Collection "${store}" is not a list.`); continue; }
@@ -144,6 +148,9 @@ export async function restore(obj, mode, { includeSettings = true } = {}) {
       const docParent = new Map();
       for (const s of NUMBERED) for (const r of data[s]) docParent.set(r.id, s + ':' + r.id);
       const entryParent = (e) => {
+        // Cheque clearing/bounce and claim settlement entries belong to their cheque or claim.
+        const base = e.txnId.replace(/:(clear|bounce|settle)$/, '');
+        if (base !== e.txnId && docParent.has(base)) return docParent.get(base);
         if (e.txnId.startsWith('open:C:')) return 'customers:' + e.txnId.slice(7);
         if (e.txnId.startsWith('open:S:')) return 'suppliers:' + e.txnId.slice(7);
         if (e.txnId.startsWith('open:')) return 'accounts:' + e.txnId.slice(5);
@@ -158,7 +165,7 @@ export async function restore(obj, mode, { includeSettings = true } = {}) {
         else if (store === 'accounts') await t.deleteByIndex('entries', 'txnId', 'open:' + id);
         else if (store === 'products') await t.deleteByIndex('stockMoves', 'refId', 'open:' + id);
         else {
-          await t.deleteByIndex('entries', 'txnId', id);
+          for (const suffix of ['', ':clear', ':bounce', ':settle']) await t.deleteByIndex('entries', 'txnId', id + suffix);
           await t.deleteByIndex('stockMoves', 'refId', id);
           if (DOC_STORES[store]) await t.deleteByIndex(DOC_STORES[store][0], DOC_STORES[store][1], id);
         }
@@ -169,7 +176,7 @@ export async function restore(obj, mode, { includeSettings = true } = {}) {
       for (const i of data.purchaseItems) if (useBackup.get('purchases:' + i.purchaseId)) await t.put('purchaseItems', i);
       // Batches: take the backup's record when newer; quantities are recomputed from stock moves below.
       for (const b of data.batches) { const local = await t.get('batches', b.id); if (!local || stamp(b) > stamp(local)) await t.put('batches', b); }
-      for (const s of ['categories', 'holds', 'auditLog', 'waLog']) {
+      for (const s of ['categories', 'holds', 'auditLog', 'waLog', 'salesmen', 'areas', 'schemes', 'visits']) {
         for (const r of data[s]) { const local = await t.get(s, r.id); if (!local || stamp(r) > stamp(local)) await t.put(s, r); }
       }
       for (const m of data.meta) {

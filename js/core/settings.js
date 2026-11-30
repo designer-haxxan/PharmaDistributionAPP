@@ -1,24 +1,36 @@
 // Lightweight settings/preferences stored in LocalStorage (never operational data or secrets).
 
-const KEY = 'pos.settings';
+const KEY = 'disterp.settings';
+
+// Warranty printed on sale invoices. Distributors must confirm the exact wording against their own
+// drug licence and legal advice; it is editable under Settings → Invoice.
+export const DEFAULT_WARRANTY = 'Warranty under Section 23(1)(i) of the Drugs Act, 1976: We, being a person resident in Pakistan and carrying on business at the address given above, hereby give this warranty that the drugs described in this invoice do not contravene in any way the provisions of Section 23 of the Drugs Act, 1976.';
 
 export const DEFAULT_SETTINGS = {
-  business: { name: 'My Pharmacy', address: '', phone: '', taxNo: '', licenseNo: '', footer: 'Get well soon! Keep this receipt for returns.' },
+  business: { name: 'My Pharma Distribution', address: '', city: '', phone: '', taxNo: '', strn: '', licenseNo: '', licenseExpiry: '', footer: 'Goods once sold are returnable only as per company expiry & breakage policy.' },
   currency: 'Rs',
   taxEnabled: false,
-  taxRate: 0,
+  taxRate: 1,
+  // Advance income tax collected from retailers (u/s 236H). Confirm current rates with your tax adviser.
+  advanceTax: { enabled: false, filer: 0.5, nonFiler: 2.5 },
   allowNegativeStock: false,
   updatePurchasePrice: true,
+  // Trade price used when a product has none: this percentage of the retail price (MRP).
+  tpPercent: 85,
   // Batches & expiry
-  nearExpiryDays: 90,
+  nearExpiryDays: 180,
   allowExpiredSale: false,
-  creditDays: 0,
-  // Prescriptions: patient/doctor details for Rx and controlled drugs
-  rx: { requireForControlled: true, askForRx: true },
+  // Minimum shelf life (days) for goods supplied to pharmacies. 0 = any unexpired batch.
+  minShelfDays: 0,
+  // Credit control: 'warn' shows breaches, 'block' needs a manager override with a reason.
+  credit: { mode: 'block', overdueDays: 15, includeCheques: true, licenseCheck: true, maxDiscPct: 0 },
+  creditDays: 15,
+  rx: { requireForControlled: false, askForRx: false },
+  invoice: { format: 'a4', warranty: DEFAULT_WARRANTY, showPreviousBalance: true, showMrp: true },
   // WhatsApp messaging (click-to-chat; the user presses Send in WhatsApp)
   whatsapp: { countryCode: '92', mode: 'auto', ownerPhone: '', offerAfterSale: true, statementRows: 30, templates: {} },
-  prefixes: { sale: 'SALE', purchase: 'PUR', saleReturn: 'SRN', purchaseReturn: 'PRN', receipt: 'RCV', payment: 'PAY', transfer: 'TRF', adjustment: 'ADJ' },
-  printer: { method: 'browser', width: 58, autoPrint: false, copies: 1, chunkSize: 20, deviceName: '', deviceId: '' },
+  prefixes: { sale: 'INV', purchase: 'PUR', saleReturn: 'SRN', purchaseReturn: 'PRN', receipt: 'RCV', payment: 'PAY', transfer: 'TRF', adjustment: 'ADJ', order: 'ORD', cheque: 'CHQ', claim: 'CLM', loadsheet: 'LS' },
+  printer: { method: 'browser', width: 80, autoPrint: false, copies: 1, chunkSize: 20, deviceName: '', deviceId: '' },
   theme: 'auto',
   register: 'Main',
 };
@@ -57,13 +69,13 @@ export function replaceSettings(all) {
 
 // Small per-device preference helpers
 export const pref = {
-  get(k, d = null) { try { const v = localStorage.getItem('pos.pref.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { localStorage.setItem('pos.pref.' + k, JSON.stringify(v)); },
+  get(k, d = null) { try { const v = localStorage.getItem('disterp.pref.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { localStorage.setItem('disterp.pref.' + k, JSON.stringify(v)); },
 };
 
 export function applyTheme() {
   const t = getSettings().theme;
   const dark = t === 'dark' || (t === 'auto' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1a1d21' : '#198754');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#0b1220' : '#0f766e');
 }

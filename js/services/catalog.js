@@ -7,6 +7,7 @@ const batchesByProduct = new Map(); // productId → batches with stock, First-E
 const categories = new Map();
 const byBarcode = new Map();
 const parties = { customers: new Map(), suppliers: new Map() };
+const masters = { salesmen: new Map(), areas: new Map(), schemes: new Map() };
 
 function indexProduct(p) {
   const old = products.get(p.id);
@@ -25,6 +26,7 @@ function setBatches(productId, list) {
 export async function load() {
   const [ps, cs, cus, sups, bs] = await idb.read(['products', 'categories', 'customers', 'suppliers', 'batches'], (t) =>
     Promise.all([t.getAll('products'), t.getAll('categories'), t.getAll('customers'), t.getAll('suppliers'), t.getAll('batches')]));
+  await Promise.all(Object.keys(masters).map(refreshMaster));
   products.clear(); categories.clear(); byBarcode.clear(); parties.customers.clear(); parties.suppliers.clear(); batchesByProduct.clear();
   cs.forEach((c) => categories.set(c.id, c));
   ps.forEach(indexProduct);
@@ -54,6 +56,24 @@ export async function refreshCategories() {
 export async function refreshParty(kind, id) {
   const p = await idb.get(kind, id);
   if (p) parties[kind].set(id, p); else parties[kind].delete(id);
+}
+
+export async function refreshMaster(store) {
+  const list = await idb.getAll(store);
+  masters[store].clear(); list.forEach((x) => masters[store].set(x.id, x));
+}
+const byName = (a, b) => a.name.localeCompare(b.name);
+export const salesman = (id) => masters.salesmen.get(id);
+export const allSalesmen = ({ activeOnly = false } = {}) => [...masters.salesmen.values()].filter((s) => !activeOnly || s.active).sort(byName);
+export const area = (id) => masters.areas.get(id);
+export const allAreas = () => [...masters.areas.values()].sort(byName);
+export const allSchemes = () => [...masters.schemes.values()];
+// Manufacturer names used on products.
+export const companies = () => [...new Set([...products.values()].map((p) => p.company).filter(Boolean))].sort();
+// Units that can be supplied today: unexpired (and long-dated enough) batches only.
+export function availableUnits(productId, minExpiry = '') {
+  const floor = minExpiry || today();
+  return Math.round(batches(productId).reduce((s, b) => s + (!b.expiry || b.expiry >= floor ? b.qty : 0), 0) * 1000) / 1000;
 }
 
 export const product = (id) => products.get(id);
@@ -118,6 +138,6 @@ export function substitutes(p, { limit = 20 } = {}) {
 export function searchParties(kind, q, limit = 50) {
   const terms = lc(q).split(/\s+/).filter(Boolean);
   return allParties(kind)
-    .filter((p) => p.active && terms.every((t) => lc(`${p.name} ${p.phone || ''} ${p.whatsapp || ''} ${p.address || ''} ${p.email || ''}`).includes(t)))
+    .filter((p) => p.active && terms.every((t) => lc(`${p.name} ${p.ownerName || ''} ${p.phone || ''} ${p.whatsapp || ''} ${p.address || ''} ${p.email || ''} ${p.licenseNo || ''} ${masters.areas.get(p.areaId)?.name || ''}`).includes(t)))
     .sort((a, b) => a.name.localeCompare(b.name)).slice(0, limit);
 }

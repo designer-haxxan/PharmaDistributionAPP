@@ -10,9 +10,9 @@ import * as Posting from '../services/posting.js';
 import * as Scanner from '../scanner/scanner.js';
 
 const $ = window.jQuery;
-export const MOVE_LABELS = { opening: 'Opening stock', sale: 'Sale', purchase: 'Purchase', sale_return: 'Sale return', purchase_return: 'Purchase return', adjust: 'Adjustment' };
+export const MOVE_LABELS = { opening: 'Opening stock', sale: 'Sale', purchase: 'Purchase', sale_return: 'Sale return', purchase_return: 'Purchase return', adjust: 'Adjustment', claim: 'Company claim' };
 const moveLink = (m) => {
-  const r = { sale: `#/sales/${m.refId}`, purchase: `#/purchases/${m.refId}`, sale_return: `#/returns/sale/${m.refId}`, purchase_return: `#/returns/purchase/${m.refId}`, adjust: `#/stock/adjustment/${m.refId}` }[m.type];
+  const r = { sale: `#/sales/${m.refId}`, purchase: `#/purchases/${m.refId}`, sale_return: `#/returns/sale/${m.refId}`, purchase_return: `#/returns/purchase/${m.refId}`, adjust: `#/stock/adjustment/${m.refId}`, claim: `#/claims/${m.refId}` }[m.type];
   return r ? `<a href="${esc(r)}">${esc(m.refNo)}</a>` : esc(m.refNo);
 };
 
@@ -73,7 +73,7 @@ async function renderLedger(el, productId) {
     rows.sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
     let run = opening; let inQ = 0; let outQ = 0;
     const body = rows.map((m) => { run = round3(run + m.qty); if (m.qty > 0) inQ += m.qty; else outQ -= m.qty; return `<tr>
-      <td class="text-nowrap">${fmtDate(m.date)}</td><td>${moveLink(m)}<div class="small text-body-secondary">${esc(MOVE_LABELS[m.type] || m.type)}${m.note && m.type === 'adjust' ? ' · ' + esc(m.note) : ''}${m.batchId ? ` · batch ${esc(bno[m.batchId] || '?')}` : ''}</div></td>
+      <td class="text-nowrap">${fmtDate(m.date)}</td><td>${moveLink(m)}<div class="small text-body-secondary">${esc(MOVE_LABELS[m.type] || m.type)}${m.free ? ` · incl. ${fmtQty(Math.abs(m.free))} bonus` : ''}${m.note && m.type === 'adjust' ? ' · ' + esc(m.note) : ''}${m.batchId ? ` · batch ${esc(bno[m.batchId] || '?')}` : ''}</div></td>
       <td class="num text-success">${m.qty > 0 ? fmtQty(m.qty) : ''}</td><td class="num text-danger">${m.qty < 0 ? fmtQty(-m.qty) : ''}</td><td class="num fw-semibold">${fmtQty(run)}</td></tr>`; }).join('');
     $el.find('.ledger').html(`<div class="table-responsive"><table class="table table-sm table-report mb-0"><thead><tr><th>Date</th><th>Reference</th><th class="num">In</th><th class="num">Out</th><th class="num">Balance</th></tr></thead>
       <tbody><tr class="table-light"><td colspan="4">Opening</td><td class="num fw-semibold">${fmtQty(opening)}</td></tr>${body || '<tr><td colspan="5" class="text-center text-body-secondary py-3">No movements in this period</td></tr>'}</tbody>
@@ -88,7 +88,7 @@ async function renderExpiry(el) {
   const $el = $(el);
   const days = Number(getSettings().nearExpiryDays || 0);
   const f0 = new URLSearchParams(location.hash.split('?')[1] || '').get('f') || 'near';
-  $el.html(UI.pageHeader('Expiry & batches', `<button class="btn btn-success btn-sm btn-wa"><i class="bi bi-whatsapp"></i><span class="d-none d-sm-inline"> Send alert</span></button>`, '#/stock') + `
+  $el.html(UI.pageHeader('Expiry & batches', `${Auth.can('claims.manage') ? '<a class="btn btn-primary btn-sm" href="#/claims/new/expiry"><i class="bi bi-clipboard2-pulse"></i><span class="d-none d-sm-inline"> Claim from company</span></a>' : ''}<button class="btn btn-success btn-sm btn-wa"><i class="bi bi-whatsapp"></i><span class="d-none d-sm-inline"> Send alert</span></button>`, '#/stock') + `
     <div class="row g-2 mb-3 cards"></div>
     <div class="filters"><input type="search" class="form-control flex-grow-2 q" placeholder="Search medicine, manufacturer, batch…">
       <select class="form-select f"><option value="near">Expired + expiring within ${days} days</option><option value="expired">Expired only</option><option value="d90">Expiring within 90 days</option><option value="d180">Expiring within 180 days</option><option value="all">All batches in stock</option><option value="none">Batches without expiry</option></select></div>

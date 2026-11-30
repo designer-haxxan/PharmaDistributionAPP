@@ -17,6 +17,21 @@ const $ = window.jQuery;
 // ---------- templates ----------
 // Placeholders are written as {name}. A line whose placeholders are all empty is left out of the message.
 export const TEMPLATES = {
+  order: {
+    label: 'Order confirmation (to pharmacy)',
+    vars: ['shop', 'shop_phone', 'name', 'number', 'date', 'salesman', 'items', 'total', 'delivery_date', 'account_balance'],
+    text: `*{shop}*
+Dear {name},
+Your order *{number}* · {date}
+Booked by: {salesman}
+
+{items}
+
+*Estimated total: {total}*
+Expected delivery: {delivery_date}
+Current balance: {account_balance}
+{shop_phone}`,
+  },
   sale: {
     label: 'Sale invoice (to customer)',
     vars: ['shop', 'shop_phone', 'name', 'number', 'date', 'items', 'total', 'discount', 'paid', 'bill_balance', 'account_balance', 'due_date'],
@@ -33,7 +48,7 @@ Unpaid on this bill: {bill_balance}
 Due date: {due_date}
 Your account balance: *{account_balance}*
 
-Thank you for shopping with us.
+Thank you for your business.
 {shop_phone}`,
   },
   saleReturn: {
@@ -213,7 +228,7 @@ async function partyBalance(kind, id) { return id ? Posting.accountBalance(Posti
 
 function itemsText(items) {
   return items.map((i, n) => {
-    const lines = [`${n + 1}. ${i.name}`, `   ${fmtQty(i.qty)} ${i.unit || ''} × ${fmtNum(i.rate)} = ${fmtNum(i.amount)}${i.discount ? ` (disc ${fmtNum(i.discount)})` : ''}`];
+    const lines = [`${n + 1}. ${i.name}`, `   ${fmtQty(i.qty)} ${i.unit || ''}${i.bonus ? ` + ${fmtQty(i.bonus)} free` : ''} × ${fmtNum(i.rate)} = ${fmtNum(i.amount)}${i.discount ? ` (disc ${fmtNum(i.discount)})` : ''}`];
     const bs = (i.batches || []).filter((b) => b.batchNo !== 'OPENING' || b.expiry);
     if (bs.length) lines.push('   ' + bs.map((b) => `Batch ${b.batchNo}${b.expiry ? ` · Exp ${expShort(b.expiry)}` : ''}${bs.length > 1 ? ` (${fmtQty(b.qty)})` : ''}`).join('; '));
     return lines.join('\n');
@@ -291,7 +306,8 @@ export async function dailySummaryMessage(date = today()) {
   const s = getSettings();
   const exp = expiryCounts();
   const lines = [`*${s.business.name}* — Daily summary`, fmtDate(date), '',
-    `Sales: ${amt(f.sales)} (${f.salesCount} bills)`, f.saleReturns ? `Sale returns: ${amt(f.saleReturns)}` : '',
+    `Sales: ${amt(f.sales)} (${f.salesCount} invoices)`, f.saleReturns ? `Sale returns: ${amt(f.saleReturns)}` : '',
+    `Orders booked: ${amt(f.orderValue)} (${f.orders})`, `Recovery: ${amt(f.recovery)}`,
     `Cash/bank received: ${amt(f.cashIn)}`, `Cash/bank paid: ${amt(f.cashOut)}`,
     f.purchases ? `Purchases: ${amt(f.purchases)}` : '', '',
     `Total receivable: ${amt(rec)}`, overdue > 0.004 ? `Overdue: ${amt(overdue)}` : '',
@@ -331,6 +347,15 @@ export function lowStockMessage() {
   return { text, name: 'Owner', phone: s.whatsapp.ownerPhone, kind: 'owner_lowstock' };
 }
 
+export async function orderMessage(o) {
+  const c = Catalog.party('customers', o.customerId);
+  const text = render(template('order'), {
+    ...shopVars(), name: o.customerName, number: o.number, date: fmtDate(o.date), salesman: o.salesmanName, items: itemsText(o.items), total: amt(o.total),
+    delivery_date: o.deliveryDate ? fmtDate(o.deliveryDate) : '', account_balance: c ? balanceText('customers', await partyBalance('customers', c.id)) : '',
+  });
+  return { text, name: o.customerName, phone: partyPhone(c), partyKind: 'customers', partyId: o.customerId, kind: 'order', refId: o.id, refNo: o.number };
+}
+
 // ---------- one-call helpers used by screens ----------
 async function send(builder, title) {
   try {
@@ -339,6 +364,7 @@ async function send(builder, title) {
   } catch (e) { UI.toastError(e); return false; }
 }
 export const shareSale = (doc) => send(() => saleMessage(doc), `Send ${doc.number}`);
+export const shareOrder = (o) => send(() => orderMessage(o), `Send ${o.number}`);
 export const shareReturn = (kind, doc) => send(() => returnMessage(kind, doc), `Send ${doc.number}`);
 export const shareVoucher = (v) => send(() => voucherMessage(v), `Send ${v.number}`);
 export const sendReminder = (customerId, aging) => send(() => reminderMessage(customerId, aging), 'Credit reminder');
