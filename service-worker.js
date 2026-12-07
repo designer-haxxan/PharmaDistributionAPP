@@ -1,6 +1,6 @@
 /* Service worker: precaches the app shell and CDN libraries so the POS loads fully offline.
    Bump VERSION whenever any cached file changes so clients pick up the update. */
-const VERSION = 'disterp-pharma-v4.0.0';
+const VERSION = 'disterp-pharma-v4.0.1';
 const SHELL = [
   './', './index.html', './manifest.json', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png',

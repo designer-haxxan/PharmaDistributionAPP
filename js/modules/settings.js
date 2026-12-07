@@ -48,7 +48,7 @@ export default {
         ${manage ? '<div class="col-12"><button class="btn btn-primary">Save</button></div>' : ''}</form>`)}
       ${section('Invoice', 'file-earmark-text', `<form class="f-invoice row g-2">
         <div class="col-6"><label class="form-label">Invoice paper</label><select name="format" class="form-select" ${ro}>${[['a4', 'A4 page'], ['a5', 'A5 half page'], ['thermal', 'Thermal receipt']].map(([v, l]) => `<option value="${v}" ${s.invoice.format === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="col-6 d-flex flex-column justify-content-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="showMrp" id="s-mrp" ${s.invoice.showMrp ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-mrp">Show MRP</label></div><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="showPreviousBalance" id="s-prev" ${s.invoice.showPreviousBalance ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-prev">Show previous balance</label></div></div>
+        <div class="col-6 d-flex flex-column justify-content-end"><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="showMrp" id="s-mrp" ${s.invoice.showMrp ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-mrp">Show MRP</label></div><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="showPreviousBalance" id="s-prev" ${s.invoice.showPreviousBalance ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-prev">Show previous balance</label></div><div class="form-check form-switch"><input class="form-check-input" type="checkbox" name="showSignatures" id="s-sign" ${s.invoice.showSignatures !== false ? 'checked' : ''} ${ro}><label class="form-check-label" for="s-sign">Show signature lines</label></div></div>
         <div class="col-12"><label class="form-label">Drug warranty printed on invoices</label><textarea name="warranty" class="form-control small" rows="4" ${ro}>${esc(s.invoice.warranty)}</textarea><div class="form-text">Confirm this wording against your drug licence and legal adviser before use.</div></div>
         ${manage ? '<div class="col-12 d-flex gap-2"><button class="btn btn-primary">Save</button><button type="button" class="btn btn-outline-secondary btn-warranty-reset">Default wording</button></div>' : ''}</form>`)}
       ${section('Pricing, tax, stock & numbering', 'sliders', `<form class="f-sales row g-2">
@@ -166,7 +166,7 @@ export default {
     $el.on('submit', '.f-invoice', (e) => {
       e.preventDefault();
       const f = e.target;
-      saveSettings({ invoice: { format: f.format.value, warranty: f.warranty.value.trim(), showMrp: f.showMrp.checked, showPreviousBalance: f.showPreviousBalance.checked } });
+      saveSettings({ invoice: { format: f.format.value, warranty: f.warranty.value.trim(), showMrp: f.showMrp.checked, showPreviousBalance: f.showPreviousBalance.checked, showSignatures: f.showSignatures.checked } });
       UI.toast('Invoice settings saved');
     });
     $el.on('click', '.btn-warranty-reset', () => $el.find('.f-invoice [name=warranty]').val(DEFAULT_WARRANTY));

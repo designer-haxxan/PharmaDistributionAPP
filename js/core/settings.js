@@ -26,7 +26,7 @@ export const DEFAULT_SETTINGS = {
   credit: { mode: 'block', overdueDays: 15, includeCheques: true, licenseCheck: true, maxDiscPct: 0 },
   creditDays: 15,
   rx: { requireForControlled: false, askForRx: false },
-  invoice: { format: 'a4', warranty: DEFAULT_WARRANTY, showPreviousBalance: true, showMrp: true },
+  invoice: { format: 'a4', warranty: DEFAULT_WARRANTY, showPreviousBalance: true, showMrp: true, showSignatures: true },
   // WhatsApp messaging (click-to-chat; the user presses Send in WhatsApp)
   whatsapp: { countryCode: '92', mode: 'auto', ownerPhone: '', offerAfterSale: true, statementRows: 30, templates: {} },
   prefixes: { sale: 'INV', purchase: 'PUR', saleReturn: 'SRN', purchaseReturn: 'PRN', receipt: 'RCV', payment: 'PAY', transfer: 'TRF', adjustment: 'ADJ', order: 'ORD', cheque: 'CHQ', claim: 'CLM', loadsheet: 'LS' },

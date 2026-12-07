@@ -69,6 +69,6 @@ export async function invoiceHTML(doc) {
       </table>
     </div>
     ${s.invoice.warranty ? `<div class="warranty">${esc(s.invoice.warranty)}</div>` : ''}
-    <div class="signs"><div>Prepared by${doc.userName ? ` (${esc(doc.userName)})` : ''}</div><div>For ${esc(b.name)}<br>Warrantor signature &amp; stamp</div><div>Received by (signature &amp; stamp)</div></div>
+    ${s.invoice.showSignatures !== false ? `<div class="signs"><div>Prepared by${doc.userName ? ` (${esc(doc.userName)})` : ''}</div><div>For ${esc(b.name)}<br>Warrantor signature &amp; stamp</div><div>Received by (signature &amp; stamp)</div></div>` : ''}
   </div>`;
 }
