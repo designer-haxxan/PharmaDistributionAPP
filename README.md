@@ -32,7 +32,7 @@ Built for the way distribution works in Pakistan: order bookers on weekly routes
 - Dashboard: today, month vs target, sales and recovery trend, ageing, salesman scorecard, top products / pharmacies / companies, and a *needs attention* list.
 - **Salesmen** — monthly sales and recovery targets, achievement, strike rate, commission, outstanding and cash in hand.
 - **Areas & routes** — weekly beat plan.
-- 39 reports (DSR, salesman performance, area / company / pharmacy sales, bonus & discount given, bill-wise outstanding, cheque register, credit overrides, tax, drug licences, controlled drugs register, batch traceability, profit…).
+- 40 reports, including a printable **customer price list** (pamphlet of available products with trade price, MRP and running offers — never cost) for showing pharmacies (DSR, salesman performance, area / company / pharmacy sales, bonus & discount given, bill-wise outstanding, cheque register, credit overrides, tax, drug licences, controlled drugs register, batch traceability, profit…).
 - Search everything with **Ctrl+K**. Light and dark theme. WhatsApp invoices, order confirmations, reminders, statements and owner alerts.
 
 ## First run

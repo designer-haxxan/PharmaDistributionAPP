@@ -1,6 +1,6 @@
 /* Service worker: precaches the app shell and CDN libraries so the POS loads fully offline.
    Bump VERSION whenever any cached file changes so clients pick up the update. */
-const VERSION = 'disterp-pharma-v4.0.1';
+const VERSION = 'disterp-pharma-v4.0.2';
 const SHELL = [
   './', './index.html', './manifest.json', './css/app.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-32.png',
@@ -11,7 +11,7 @@ const SHELL = [
   './js/modules/parties.js', './js/modules/pos.js', './js/modules/products.js', './js/modules/settings.js', './js/modules/stock.js', './js/modules/vouchers.js', './js/modules/whatsapp.js',
   './js/modules/claims.js', './js/modules/delivery.js', './js/modules/orders.js', './js/modules/recovery.js', './js/modules/route.js', './js/modules/salesmen.js', './js/modules/schemes.js', './js/modules/statement.js',
   './js/printer/escpos.js', './js/printer/printer.js', './js/printer/receipt.js', './js/printer/invoice.js',
-  './js/reports/reports.js', './js/reports/distribution.js', './js/scanner/scanner.js',
+  './js/reports/reports.js', './js/reports/distribution.js', './js/reports/pricelist.js', './js/scanner/scanner.js',
   './js/services/auth.js', './js/services/backup.js', './js/services/catalog.js', './js/services/posting.js', './js/services/whatsapp.js',
   './js/services/analytics.js', './js/services/credit.js', './js/services/demo.js', './js/services/distribution.js', './js/services/pricing.js',
   './js/autofill.js',

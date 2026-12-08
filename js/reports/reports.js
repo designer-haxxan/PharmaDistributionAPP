@@ -343,7 +343,7 @@ export const REPORTS = {
 };
 
 Object.assign(REPORTS, DISTRIBUTION_REPORTS);
-const GROUP_ORDER = ['Sales', 'Field force', 'Recovery', 'Parties', 'Inventory', 'Purchases', 'Accounts', 'Pharmacy', 'Compliance'];
+const GROUP_ORDER = ['Sales', 'Customer handouts', 'Field force', 'Recovery', 'Parties', 'Inventory', 'Purchases', 'Accounts', 'Pharmacy', 'Compliance'];
 
 // ---------- rendering ----------
 function cell(v, type) {
@@ -380,10 +380,11 @@ async function renderReport(el, key) {
   const rep = REPORTS[key];
   const $el = $(el);
   if (!rep || (rep.perm && !Auth.can(rep.perm))) { $el.html(UI.pageHeader('Report', '', '#/reports') + UI.emptyState('Report not available', 'shield-lock')); return; }
-  const f = { from: monthStart(), to: today(), date: today(), customer: '', supplier: '', account: 'cash', salesman: '', area: '' };
+  const f = { from: monthStart(), to: today(), date: today(), customer: '', supplier: '', account: 'cash', salesman: '', area: '', company: '', category: '', prices: 'both', stock: 'in', offers: 'show' };
   const accs = rep.filters.includes('cashAccount') ? await cashAccounts() : rep.filters.includes('account') ? await idb.getAll('accounts') : [];
   const fl = rep.filters;
   const pick = (name, label, list) => `<div><label class="form-label small mb-0">${label}</label><select name="${name}" class="form-select form-select-sm"><option value="">All</option>${UI.options(list, '')}</select></div>`;
+  const choice = (name, label, options) => `<div><label class="form-label small mb-0">${label}</label><select name="${name}" class="form-select form-select-sm">${options.map(([v, l]) => `<option value="${v}" ${v === f[name] ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`;
   const numSel = (name, label, values, value) => `<div><label class="form-label small mb-0">${label}</label><select name="${name}" class="form-select form-select-sm">${values.map((v) => `<option value="${v}" ${v === value ? 'selected' : ''}>${v} days</option>`).join('')}</select></div>`;
   const partySel = (kind, req) => `<div class="flex-grow-2"><label class="form-label small mb-0">${kind === 'customers' ? 'Pharmacy' : 'Company'}${req ? ' *' : ''}</label>
     <select name="${kind === 'customers' ? 'customer' : 'supplier'}" class="form-select form-select-sm">${req ? '<option value="">Select…</option>' : '<option value="">All</option>'}${UI.options(Catalog.allParties(kind).sort((a, b) => a.name.localeCompare(b.name)), '')}</select></div>`;
@@ -395,6 +396,9 @@ async function renderReport(el, key) {
       ${fl.includes('supplier') || fl.includes('supplier*') ? partySel('suppliers', fl.includes('supplier*')) : ''}
       ${fl.includes('salesman') ? pick('salesman', 'Salesman', Catalog.allSalesmen()) : ''}
       ${fl.includes('area') ? pick('area', 'Area', Catalog.allAreas()) : ''}
+      ${fl.includes('company') ? pick('company', 'Company', Catalog.companies().map((c) => ({ id: c, name: c }))) : ''}
+      ${fl.includes('category') ? pick('category', 'Category', Catalog.allCategories()) : ''}
+      ${fl.includes('pricelist') ? choice('prices', 'Prices shown', [['both', 'Trade price + MRP'], ['tp', 'Trade price only'], ['mrp', 'MRP only'], ['none', 'No prices']]) + choice('stock', 'Products', [['in', 'Available now only'], ['all', 'All active products']]) + choice('offers', 'Bonus offers', [['show', 'Show running offers'], ['hide', 'Hide offers']]) : ''}
       ${fl.includes('velocity') ? numSel('days', 'Sales period', [15, 30, 60, 90, 180], key === 'non-moving' ? 90 : 30) + (key === 'planner' ? numSel('cover', 'Stock to cover', [7, 15, 30, 45, 60], 30) : '') : ''}
       ${fl.includes('cashAccount') || fl.includes('account') ? `<div><label class="form-label small mb-0">Account</label><select name="account" class="form-select form-select-sm">${UI.options(accs, 'cash')}</select></div>` : ''}
       <div class="d-flex align-items-end gap-1" style="flex:0 0 auto">
@@ -422,6 +426,8 @@ async function renderReport(el, key) {
   $el.on('click', '[data-range]', function () { const [a, b] = rangeFor(this.dataset.range); $el.find('[name=from]').val(a); $el.find('[name=to]').val(b); run(); });
   $el.on('click', '.btn-print', () => {
     if (!res) return;
+    // Some reports (the customer price list) bring their own print layout.
+    if (res.printHTML) return printHTML(res.printHTML, { page: 'A4' });
     const b = getSettings().business;
     printHTML(`<div class="print-report"><h2>${esc(b.name)}</h2><div><b>${esc(rep.title)}</b>${res.title ? ' — ' + esc(res.title) : ''}</div><div>${esc(period())} · printed ${new Date().toLocaleString()}</div><br>
       ${res.summary ? `<table style="margin-bottom:8px"><tr>${res.summary.map(([l, v]) => `<td><div>${esc(l)}</div><b>${v}</b></td>`).join('')}</tr></table>` : ''}

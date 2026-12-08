@@ -298,6 +298,26 @@ button.list-row { width: 100%; background: none; border-left: 0; border-right: 0
 #html5qr-region video { border-radius: 12px; }
 .modal-fullscreen-sm-down .modal-body { padding-bottom: calc(1rem + var(--safe-b)); }
 
+/* ---------- customer pamphlet (price list) ---------- */
+.pamphlet { color: #000; font-family: "Segoe UI", Arial, sans-serif; font-size: 11px; }
+.pamphlet .pm-head { text-align: center; border-bottom: 3px solid #0f766e; padding-bottom: 8px; }
+.pamphlet .pm-head h1 { font-size: 24px; margin: 0 0 2px; font-weight: 800; color: #0f766e; }
+.pamphlet .pm-small { font-size: 10px; }
+.pamphlet .pm-title { display: flex; justify-content: space-between; margin: 10px 0 6px; font-size: 13px; font-weight: 800; letter-spacing: .06em; }
+.pamphlet .pm-co { margin-top: 10px; padding: 4px 8px; background: #0f766e; color: #fff; font-weight: 700; font-size: 12px; break-after: avoid; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pamphlet .pm-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.pamphlet .pm-pack { width: 82px; }
+.pamphlet .pm-price { width: 74px; }
+.pamphlet .pm-offerh { width: 150px; }
+.pamphlet .pm-table th { text-align: left; font-size: 9.5px; text-transform: uppercase; background: #eef6f5; border-bottom: 1px solid #0f766e; padding: 3px 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.pamphlet .pm-table td { padding: 3px 5px; border-bottom: 1px solid #ccc; vertical-align: top; }
+.pamphlet .pm-table tr { break-inside: avoid; }
+.pamphlet .num { text-align: right; white-space: nowrap; }
+.pamphlet .pm-n { width: 26px; color: #555; }
+.pamphlet .pm-sub { font-size: 9.5px; color: #444; }
+.pamphlet .pm-offer { font-weight: 700; }
+.pamphlet .pm-foot { margin-top: 12px; border-top: 1px solid #999; padding-top: 6px; font-size: 10px; line-height: 1.5; }
+
 /* ---------- print ---------- */
 #print-area { display: none; }
 @media print {

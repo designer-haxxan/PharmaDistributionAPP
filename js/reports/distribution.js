@@ -8,6 +8,7 @@ import * as Auth from '../services/auth.js';
 import { salesmanPerformance, salesBy, collections, dailyTrend, salesVelocity, netValue } from '../services/analytics.js';
 import { tradePrice, packOf } from '../services/pricing.js';
 import { SALESMAN_ROLES, CHEQUE_STATUS, ORDER_STATUS } from '../services/distribution.js';
+import { PRICE_LIST_REPORT } from './pricelist.js';
 
 const live = (x) => x.filter((d) => d.status !== 'void');
 const byDate = (store, from, to) => idb.getAllByIndex(store, 'date', IDBKeyRange.bound(from, to));
@@ -20,6 +21,7 @@ const pharmacy = (id, name) => ({ v: Catalog.party('customers', id)?.name || nam
 const matches = (c, { salesman, area }) => (!salesman || c?.salesmanId === salesman) && (!area || c?.areaId === area);
 
 export const DISTRIBUTION_REPORTS = {
+  'price-list': PRICE_LIST_REPORT,
   dsr: {
     title: 'Daily sales report (DSR)', icon: 'calendar3', group: 'Sales', filters: ['range'],
     async run({ from, to }) {
